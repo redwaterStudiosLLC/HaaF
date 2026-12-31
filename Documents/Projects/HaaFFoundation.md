@@ -1,9 +1,21 @@
 # HaaF Foundation
-Version 0.2 | 2026-12-30 | Project inception
+Version 0.3 | 2026-12-30 | Project inception
 Owner: Mikael; coordination: Amanda; architecture: Arch-Nemesis; implementation: Codex.
 
 ## Objective and founder decisions
 Build an independently functioning authenticated HaaF prototype using CesiumJS, with real temporal geospatial data accessed through the HaaS API. Use invitation-only local HaaF accounts initially, not a shared RWS identity service. No public self-registration. Establish an independent HaaF database modeled on HaaS domain semantics with private/public visibility and ownership. HaaF is experience-first: Earth is the initial visual entry point; selecting an Event opens its Newspaper story. Validate customer behavior after initial release rather than blocking discovery on prelaunch research.
+
+## Delivery stages
+Stage 1 — Proof of concept (POC): validate CesiumJS, real HaaS temporal geospatial API data, Event selection and basic details in the authenticated Foundation environment. Retain the existing identity, database, integration and operational requirements; detailed allocation of remaining work packages is subject to review.
+
+Stage 2 — Historical exploration workspace: immediately after POC acceptance, implement the founder-endorsed desktop mockup and dark visual frame:
+- Persistent left product navigation.
+- Dominant central interactive Earth globe with Event presentation and temporal controls.
+- Event details panel directly below the globe, with preliminary Newspaper-style content and supported historical exploration.
+- Three stacked right-hand discovery panels: Sagas (upper), Actors (middle), Places (lower), each with independent search and illustrative or relevant results.
+- Dark charcoal/midnight-blue visual direction; restrained highlights, subtle borders and readable typography. Exact palette, dimensions, entity colors and typography remain design candidates.
+
+Proposed behavior: selecting a discovery result focuses the relevant historical context on the globe where supported; contextual suggestions follow the selected Event while independent searches permit unrelated exploration. Preserve selection and distinguish missing geography. Provide responsive and accessible layouts, including keyboard navigation. Stage 2 acceptance should demonstrate the six-region workspace, independent searches, Event selection updating details, and usable dark-theme contrast. Do not fabricate search results or historical connections; pull Andon for missing API contracts. Navigation to deferred products and features may remain unimplemented; this stage does not authorize graph morphing, comments, awards or Vestigia integration.
 
 ## Proposed work packages (not assigned UC IDs)
 1. Application foundation: inspect existing HaaF solution and reuse established conventions; independent configuration and releases.
@@ -13,7 +25,7 @@ Build an independently functioning authenticated HaaF prototype using CesiumJS, 
 5. CesiumJS prototype: real Earth, camera controls, supported point/polygon/multiple-location rendering, time filtering, selection and performance measurements. No fabricated geography. Evaluate imagery/terrain licensing, attribution, delivery costs, mobile and WebGL fallback. No paid Cesium ion commitment. Keep visualization state independent of renderer.
 6. Event exploration: selection opens preliminary Newspaper story with date, description, Actors and evidence where available; direct Newspaper navigation is a candidate.
 7. Historical Trace: backward traversal of supported relationships, preserving direction and distinguishing causality from other associations; bounded progressive expansion, no invented links.
-8. Application shell: experience-first globe, left navigation and upper-right featured Sagas; responsive/accessibility considerations. Exact layout remains exploratory.
+8. Application shell: deliver the Stage 2 historical exploration workspace after POC acceptance; exact styling and responsive behavior remain subject to review.
 9. Operational foundation: configuration/secrets, logging without sensitive data, health checks, tests, independent deployment readiness and graceful handling of HaaS unavailability. No production deployment or spending implied.
 
 ## Proposed acceptance gates
@@ -29,4 +41,4 @@ Build an independently functioning authenticated HaaF prototype using CesiumJS, 
 Earth-to-graph morphing, graph database selection, advanced caching, awards, comments, contributor attribution, Vestigia integration, shared identity, personalized Newspaper and chat. Preserve these in product discovery; do not implement prematurely.
 
 ## Governance
-Founder-approved: project name, CesiumJS prototype, HaaS temporal geospatial API integration, login gate, invitation-only local HaaF accounts and independent HaaS-inspired database with ownership/visibility. Other work packages, implementation choices and acceptance details are proposed for review. Decompose into UCs after review; pull Andon on material ambiguity or missing contracts. Use fresh branches and PRs; no commits to closed/merged PR branches. Strategic product documents remain separate from operational project documentation. Related discovery: HaaS PRs #626 and #627; this project does not migrate or modify those documents.
+Founder-approved: project name, CesiumJS prototype, HaaS temporal geospatial API integration, login gate, invitation-only local HaaF accounts and independent HaaS-inspired database with ownership/visibility. Other work packages, implementation choices and acceptance details are proposed for review. Decompose into UCs after review; pull Andon on material ambiguity or missing contracts. Use fresh branches and PRs; no commits to closed/merged PR branches. Strategic product documents remain separate from operational project documentation. Related discovery: HaaF PRs #3 and #4 (recreated from HaaS PRs #626 and #627). This project does not modify those documents.
