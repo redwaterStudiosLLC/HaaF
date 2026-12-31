@@ -1,5 +1,5 @@
 # HaaF — Product Architecture
-Version: 0.3 | 2026-12-29 | Status: Product discovery
+Version: 0.4 | 2026-12-29 | Status: Product discovery
 Decision authority: Mikael (founder). Product: Flo; market: Mark; architecture: Arch-Nemesis; coordination: Amanda.
 
 ## Vision
@@ -79,6 +79,17 @@ Founder endorses collectible awards inspired by Untappd, expanding across tasks 
 
 Reward meaningful exploration and quality rather than raw clicks, comment volume or spam. Candidate award records associate stable UserId, versioned criteria, award time and qualifying activity/evidence; evaluate anti-abuse, idempotency, revocation/correction, accessibility, privacy and verified completion. Contribution awards depend on confirmed HaaS improvements; HaaS remains unaware of gamification. Vestigia journeys can be discovered through relevant HaaF Sagas and completed achievements may appear in a historical profile, creating organic cross-product discovery. Independent applications remain required. Cross-product identity and achievement ownership are undecided: separate application-owned awards aggregated for display, HaaF-owned awards with verified Vestigia activity reporting, or shared RWS identity/achievement service. Defer shared infrastructure decisions until identity requirements are understood. No award catalog, thresholds, monetization, technology or implementation is approved.
 
+## Revised landing direction and reusable Earth canvas
+Founder direction (supersedes earlier candidate Newspaper-first hierarchy): experience-first, spinnable Earth globe initially displays recent news Events; selecting any Event opens its Newspaper story. The same globe can render Sagas, a year in humanity and other historical queries. CesiumJS is the Foundation prototype choice. Explore a renderer-independent query result and selection model, temporal playback, Actor/Place/ancestor/subject queries and direct Newspaper access. These additional interaction details are candidates, not implementation commitments. Validate customer behavior after initial release.
+
+## Visual credibility and community approachability
+Founder-approved design direction: HaaF is a serious historical effort, not a flashy entertainment interface. Inspire curiosity through the richness of human history rather than visual spectacle. Favor natural Earth imagery, restrained colors, clean typography, meaningful markers, purposeful user-controlled motion, historical significance and accessible sources, dates, uncertainty and documented relationships. Avoid excessive glow, theatrical transitions and science-fiction styling. Keep awards discreet, primarily in profiles. Historical atlas, museum exhibition and National Geographic are illustrative visual benchmarks, not branding or asset licenses.
+
+Founder raises a participation risk: an overly polished, authoritative presentation may discourage comments. Explore complementary historical canvas (credible, evidence-based) and community experience (welcoming, conversational). Candidate interaction: prominent contextual discussion entry, approachable prompts such as Ask a question, Share a thought, Suggest a source; threaded replies, appreciation and optional community activity feed. Welcome ordinary questions and personal connections as well as scholarly contributions. Distinguish community opinion from authoritative history; no automatic promotion of comments into facts. Validate participation and moderation design after launch. These social UX details remain discovery proposals.
+
+## User-to-user communication
+Founder requires users to be able to communicate with other users, beyond comments on historical entities. Explore user profiles, following users and historical entities, comments and threaded replies, mentions, direct/private messaging, interest groups, sharing historical discoveries and collaborative research. These individual mechanisms are discovery candidates; messaging scope and rollout order remain undecided. Prefer establishing basic community interaction before implementing private messaging. HaaF exclusively owns social relationships, messages and activity. Private communications must never be exposed to HaaS contribution intake. Design blocking, reporting, moderation, consent, notification preferences and privacy controls before exposing social features. Preserve the distinction between community interaction and qualified historical contributions.
+
 ## Next discovery decisions
 - Newspaper editorial model, freshness, selection and sources.
 - Anonymous versus registered landing experience and personalized edition.
@@ -88,9 +99,11 @@ Reward meaningful exploration and quality rather than raw clicks, comment volume
 - Vestigia integration and product validation measures.
 
 ## Governance
-Strategic product architecture belongs in the future Business Documentation repository under HaaF/. This is a temporary HaaS location pending repository organization. Operational prompts and technical implementation documents remain with the relevant application. No repository creation, migration, implementation or spending is authorized by this document.
+Strategic product architecture belongs in the future Business Documentation repository under HaaF/. This is a temporary HaaF repository location pending business documentation organization. Operational prompts and technical implementation documents remain with the relevant application. No repository creation, migration, implementation or spending is authorized by this document.
 
 ## Change history
 - 0.1 (2026-12-29): Capture founder direction for Newspaper, historical traversal and map, with candidate homepage, personalization, entity pages and four-perspective UX.
 - 0.2 (2026-12-29): Capture Historical Trace, globe preference, reversible geographic-to-graph transformation, optional spatial time and deferred caching.
 - 0.3 (2026-12-29): Capture homepage layout, profiled-user discussions, HaaF-owned comments, HaaS contribution feedback and attribution, and cross-product historical achievements including Vestigia orienteering.
+
+- 0.4 (2026-12-30): Capture experience-first query-driven Earth, restrained visual direction and community participation concern with candidate social UX.
