@@ -87,6 +87,9 @@ Founder-approved design direction: HaaF is a serious historical effort, not a fl
 
 Founder raises a participation risk: an overly polished, authoritative presentation may discourage comments. Explore complementary historical canvas (credible, evidence-based) and community experience (welcoming, conversational). Candidate interaction: prominent contextual discussion entry, approachable prompts such as Ask a question, Share a thought, Suggest a source; threaded replies, appreciation and optional community activity feed. Welcome ordinary questions and personal connections as well as scholarly contributions. Distinguish community opinion from authoritative history; no automatic promotion of comments into facts. Validate participation and moderation design after launch. These social UX details remain discovery proposals.
 
+## User-to-user communication
+Founder requires users to be able to communicate with other users, beyond comments on historical entities. Explore user profiles, following users and historical entities, comments and threaded replies, mentions, direct/private messaging, interest groups, sharing historical discoveries and collaborative research. These individual mechanisms are discovery candidates; messaging scope and rollout order remain undecided. Prefer establishing basic community interaction before implementing private messaging. HaaF exclusively owns social relationships, messages and activity. Private communications must never be exposed to HaaS contribution intake. Design blocking, reporting, moderation, consent, notification preferences and privacy controls before exposing social features. Preserve the distinction between community interaction and qualified historical contributions.
+
 ## Next discovery decisions
 - Newspaper editorial model, freshness, selection and sources.
 - Anonymous versus registered landing experience and personalized edition.
