@@ -11,5 +11,6 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <ProjectReference Include="../../src/HaaF.Core/HaaF.Core.csproj" />
+    <ProjectReference Include="../../src/HaaF.Web/HaaF.Web.csproj" />
   </ItemGroup>
 </Project>

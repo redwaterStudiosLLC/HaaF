@@ -1,0 +1,15 @@
+@page "/admin"
+@attribute [Authorize(Roles = "Administrator")]
+
+<PageTitle>Invitation administration — HaaF</PageTitle>
+
+<main class="auth-card">
+    <h1>Issue invitation</h1>
+    <p>Use the server response to deliver an expiring, single-use invitation manually.</p>
+    <form method="post" action="/api/invitations">
+        <AntiforgeryToken />
+        <label for="email">Invitee email</label>
+        <input id="email" name="Email" type="email" required />
+        <button type="submit">Create invitation</button>
+    </form>
+</main>
