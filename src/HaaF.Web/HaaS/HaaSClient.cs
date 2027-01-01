@@ -37,17 +37,14 @@ public sealed class HaaSClient : IHaaSClient
                 "HaaS is not configured with an allowed base URL.");
         }
 
-        using var requestLease = await _gate.TryAcquireAsync(cancellationToken);
-        if (requestLease is null)
-        {
-            return new HaaSQueryResult([], HaaSResultState.RateLimited,
-                "The HaaS request limit has been reached. Try again shortly.");
-        }
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(_options.TimeoutSeconds));
+        var requestToken = deadline.Token;
 
-        string? accessToken;
+        IDisposable? requestLease;
         try
         {
-            accessToken = await EnsureAccessTokenAsync(cancellationToken);
+            requestLease = await _gate.TryAcquireAsync(requestToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -55,82 +52,21 @@ public sealed class HaaSClient : IHaaSClient
         }
         catch (OperationCanceledException)
         {
-            return new HaaSQueryResult([], HaaSResultState.Unavailable, "The HaaS authentication request timed out.");
-        }
-        catch (HttpRequestException)
-        {
-            return new HaaSQueryResult([], HaaSResultState.Unavailable, "The HaaS authentication service could not be reached.");
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            return new HaaSQueryResult([], HaaSResultState.Unavailable, "The HaaS authentication response was invalid.");
+            return new HaaSQueryResult([], HaaSResultState.Unavailable, "The HaaS request timed out.");
         }
 
-        if (accessToken is null)
+        using (requestLease)
         {
-            return new HaaSQueryResult([], HaaSResultState.AuthenticationError,
-                "A HaaS read credential was rejected or is not configured.");
-        }
+            if (requestLease is null)
+            {
+                return new HaaSQueryResult([], HaaSResultState.RateLimited,
+                    "The HaaS request limit has been reached. Try again shortly.");
+            }
 
-        var relative = $"api/events/date-map?from={Uri.EscapeDataString(from)}&through={Uri.EscapeDataString(through)}&hemisphere={Uri.EscapeDataString(hemisphere)}";
-
-        for (var attempt = 0; attempt <= 1; attempt++)
-        {
+            string? accessToken;
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, relative));
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-
-                using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-
-                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                {
-                    return new HaaSQueryResult([], HaaSResultState.AuthenticationError,
-                        "The HaaS read credential was rejected.");
-                }
-
-                if ((int)response.StatusCode is >= 500 or 408 or 429)
-                {
-                    if (attempt == 0)
-                    {
-                        await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken);
-                        continue;
-                    }
-                    return new HaaSQueryResult([], HaaSResultState.Unavailable,
-                        "The HaaS service is temporarily unavailable.");
-                }
-
-                if (!response.IsSuccessStatusCode)
-                {
-                    return new HaaSQueryResult([], HaaSResultState.Unavailable,
-                        $"HaaS returned HTTP {(int)response.StatusCode}.");
-                }
-
-                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                using var limited = new LimitedReadStream(stream, _options.MaxResponseBytes);
-                var rows = await System.Text.Json.JsonSerializer.DeserializeAsync<List<EventDateMapRow>>(limited,
-                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }, cancellationToken);
-
-                if (rows is null)
-                {
-                    return new HaaSQueryResult([], HaaSResultState.Unavailable,
-                        "HaaS returned an empty or invalid result envelope.");
-                }
-
-                var payloadBytes = Math.Max(0, (int)limited.Position);
-                if (rows.Count == 0)
-                {
-                    return new HaaSQueryResult([], HaaSResultState.Empty, "No Events overlap this date range.", payloadBytes);
-                }
-
-                if (rows.Count > _options.MaxEvents)
-                {
-                    var capped = rows.Take(_options.MaxEvents).ToArray();
-                    return new HaaSQueryResult(capped, HaaSResultState.Partial,
-                        $"The response was capped at {_options.MaxEvents} Events.", payloadBytes);
-                }
-
-                return new HaaSQueryResult(rows, HaaSResultState.Success, null, payloadBytes);
+                accessToken = await EnsureAccessTokenAsync(requestToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -138,30 +74,153 @@ public sealed class HaaSClient : IHaaSClient
             }
             catch (OperationCanceledException)
             {
-                return new HaaSQueryResult([], HaaSResultState.Unavailable,
-                    "The HaaS request timed out.");
-            }
-            catch (Exception exception) when (exception is System.Text.Json.JsonException or InvalidDataException)
-            {
-                return new HaaSQueryResult([], HaaSResultState.Unavailable,
-                    "HaaS returned an unexpected or oversized response.");
+                return new HaaSQueryResult([], HaaSResultState.Unavailable, "The HaaS authentication request timed out.");
             }
             catch (HttpRequestException)
             {
-                if (attempt == 0)
+                return new HaaSQueryResult([], HaaSResultState.Unavailable, "The HaaS authentication service could not be reached.");
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return new HaaSQueryResult([], HaaSResultState.Unavailable, "The HaaS authentication response was invalid.");
+            }
+
+            if (accessToken is null)
+            {
+                return new HaaSQueryResult([], HaaSResultState.AuthenticationError,
+                    "A HaaS read credential was rejected or is not configured.");
+            }
+
+            var relative = $"api/events/date-map?from={Uri.EscapeDataString(from)}&through={Uri.EscapeDataString(through)}&hemisphere={Uri.EscapeDataString(hemisphere)}";
+            var authenticationRetried = false;
+            var transientRetried = false;
+
+            while (true)
+            {
+                try
                 {
-                    await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken);
-                    continue;
+                    using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, relative));
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+                    using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken);
+
+                    if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                    {
+                        if (response.StatusCode == HttpStatusCode.Unauthorized &&
+                            !authenticationRetried &&
+                            string.IsNullOrWhiteSpace(_options.BearerToken) &&
+                            !string.IsNullOrWhiteSpace(_options.Username) &&
+                            !string.IsNullOrWhiteSpace(_options.Password))
+                        {
+                            authenticationRetried = true;
+                            try
+                            {
+                                accessToken = await EnsureAccessTokenAsync(requestToken, accessToken);
+                            }
+                            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                            {
+                                throw;
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                return new HaaSQueryResult([], HaaSResultState.Unavailable,
+                                    "The HaaS authentication request timed out.");
+                            }
+                            catch (HttpRequestException)
+                            {
+                                return new HaaSQueryResult([], HaaSResultState.Unavailable,
+                                    "The HaaS authentication service could not be reached.");
+                            }
+                            catch (System.Text.Json.JsonException)
+                            {
+                                return new HaaSQueryResult([], HaaSResultState.Unavailable,
+                                    "The HaaS authentication response was invalid.");
+                            }
+
+                            if (accessToken is not null)
+                            {
+                                continue;
+                            }
+                        }
+
+                        return new HaaSQueryResult([], HaaSResultState.AuthenticationError,
+                            "The HaaS read credential was rejected.");
+                    }
+
+                    if ((int)response.StatusCode is >= 500 or 408 or 429)
+                    {
+                        if (!transientRetried)
+                        {
+                            transientRetried = true;
+                            await Task.Delay(TimeSpan.FromMilliseconds(250), requestToken);
+                            continue;
+                        }
+                        return new HaaSQueryResult([], HaaSResultState.Unavailable,
+                            "The HaaS service is temporarily unavailable.");
+                    }
+
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        return new HaaSQueryResult([], HaaSResultState.Unavailable,
+                            $"HaaS returned HTTP {(int)response.StatusCode}.");
+                    }
+
+                    await using var stream = await response.Content.ReadAsStreamAsync(requestToken);
+                    using var limited = new LimitedReadStream(stream, _options.MaxResponseBytes);
+                    var rows = await System.Text.Json.JsonSerializer.DeserializeAsync<List<EventDateMapRow>>(limited,
+                        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }, requestToken);
+
+                    if (rows is null)
+                    {
+                        return new HaaSQueryResult([], HaaSResultState.Unavailable,
+                            "HaaS returned an empty or invalid result envelope.");
+                    }
+
+                    var payloadBytes = Math.Max(0, (int)limited.Position);
+                    if (rows.Count == 0)
+                    {
+                        return new HaaSQueryResult([], HaaSResultState.Empty, "No Events overlap this date range.", payloadBytes);
+                    }
+
+                    if (rows.Count > _options.MaxEvents)
+                    {
+                        var capped = rows.Take(_options.MaxEvents).ToArray();
+                        return new HaaSQueryResult(capped, HaaSResultState.Partial,
+                            $"The response was capped at {_options.MaxEvents} Events.", payloadBytes);
+                    }
+
+                    return new HaaSQueryResult(rows, HaaSResultState.Success, null, payloadBytes);
                 }
-                return new HaaSQueryResult([], HaaSResultState.Unavailable,
-                    "HaaS could not be reached.");
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (OperationCanceledException)
+                {
+                    return new HaaSQueryResult([], HaaSResultState.Unavailable,
+                        "The HaaS request timed out.");
+                }
+                catch (Exception exception) when (exception is System.Text.Json.JsonException or InvalidDataException)
+                {
+                    return new HaaSQueryResult([], HaaSResultState.Unavailable,
+                        "HaaS returned an unexpected or oversized response.");
+                }
+                catch (HttpRequestException)
+                {
+                    if (!transientRetried)
+                    {
+                        transientRetried = true;
+                        await Task.Delay(TimeSpan.FromMilliseconds(250), requestToken);
+                        continue;
+                    }
+                    return new HaaSQueryResult([], HaaSResultState.Unavailable,
+                        "HaaS could not be reached.");
+                }
             }
         }
-
-        return new HaaSQueryResult([], HaaSResultState.Unavailable, "The HaaS request failed.");
     }
 
-    private async Task<string?> EnsureAccessTokenAsync(CancellationToken cancellationToken)
+    private async Task<string?> EnsureAccessTokenAsync(CancellationToken cancellationToken, string? rejectedToken = null)
     {
         if (!string.IsNullOrWhiteSpace(_options.BearerToken))
         {
@@ -173,7 +232,7 @@ public sealed class HaaSClient : IHaaSClient
             return null;
         }
 
-        if (!string.IsNullOrWhiteSpace(_accessToken) && _expiresAtUtc > DateTimeOffset.UtcNow.AddMinutes(1))
+        if (IsCachedTokenUsable() && !string.Equals(_accessToken, rejectedToken, StringComparison.Ordinal))
         {
             return _accessToken;
         }
@@ -181,10 +240,13 @@ public sealed class HaaSClient : IHaaSClient
         await _tokenLock.WaitAsync(cancellationToken);
         try
         {
-            if (!string.IsNullOrWhiteSpace(_accessToken) && _expiresAtUtc > DateTimeOffset.UtcNow.AddMinutes(1))
+            if (IsCachedTokenUsable() && !string.Equals(_accessToken, rejectedToken, StringComparison.Ordinal))
             {
                 return _accessToken;
             }
+
+            _accessToken = null;
+            _expiresAtUtc = default;
 
             if (!Uri.TryCreate(_options.BaseUrl, UriKind.Absolute, out var baseUri))
             {
@@ -220,6 +282,9 @@ public sealed class HaaSClient : IHaaSClient
             _tokenLock.Release();
         }
     }
+
+    private bool IsCachedTokenUsable() =>
+        !string.IsNullOrWhiteSpace(_accessToken) && _expiresAtUtc > DateTimeOffset.UtcNow.AddMinutes(1);
 
     public static bool ValidateBoundedRange(string from, string through, out string error)
     {

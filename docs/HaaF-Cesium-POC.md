@@ -46,7 +46,7 @@ The application exposes no public registration route. Page and data endpoints re
 
 ## HaaS service credential
 
-Configure `HaaS:Username=haaf-readonly` and its password using user secrets or environment variables. HaaF posts credentials to `POST /api/auth/login`, caches the returned JWT in server memory until shortly before expiry, and sends it only as a bearer header to `GET /api/events/date-map`.
+Configure `HaaS:Username=haaf-readonly` and its password using user secrets or environment variables. HaaF posts credentials to `POST /api/auth/login`, caches the returned JWT in server memory until shortly before expiry, and sends it only as a bearer header to `GET /api/events/date-map`. If a cached JWT receives 401, HaaF reacquires a token and retries once; static bearer-token configuration is not refreshed. The configured timeout bounds gate acquisition, authentication, response headers/body reads, and retries.
 
 The endpoint returns 401 without authentication and the login route is available. Verify the account's least-privilege authorization scope before operational acceptance; do not use a privileged administrator account or any human credentials.
 
@@ -91,7 +91,7 @@ Record the following for desktop and mobile:
 
 ## Validation completed in this development environment
 
-- `dotnet test HaaF.sln --nologo`: 23 tests passed, including isolated relational Identity/invitation tests, concurrent invitation redemption, and HTTP/static-asset boundary tests.
+- `dotnet test HaaF.sln --nologo`: 26 tests passed, including isolated relational Identity/invitation tests, concurrent invitation redemption, HTTP/static-asset boundaries, stalled-body timeout, and JWT refresh regression coverage.
 - HaaS OpenAPI and health endpoint were reachable at the configured local URL; unauthenticated date-map access returned 401.
 - Authenticated HaaF-to-HaaS smoke test for 2026-12-01 through 2026-12-31 returned 72 Events and 57 Locations. The temporary HaaF SQL database was migrated for the test and dropped afterward.
 - Microsoft Edge headless rendered the HaaF login route. Automated HTTP smoke tests separately verify that the authenticated Earth route renders the Cesium host and the Cesium JS module is served.

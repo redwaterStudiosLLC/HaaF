@@ -68,6 +68,68 @@ public sealed class HaaSClientTests
     }
 
     [Fact]
+    public async Task StalledResponseBodyIsBoundedByRequestDeadline()
+    {
+        var client = CreateClient(new StalledBodyHandler(), timeoutSeconds: 1);
+
+        var result = await client.GetDateMapAsync("2025-01-01", "2025-01-31", "Northern", CancellationToken.None);
+
+        Assert.Equal(HaaSResultState.Unavailable, result.State);
+        Assert.Empty(result.Events);
+    }
+
+    [Fact]
+    public async Task UnauthorizedCachedJwtTriggersOneFreshLoginAndRetry()
+    {
+        var loginCount = 0;
+        var dataRequestCount = 0;
+        var handler = new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/api/auth/login", StringComparison.Ordinal))
+            {
+                loginCount++;
+                var token = loginCount == 1 ? "expired-token" : "fresh-token";
+                var loginPayload = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    accessToken = token,
+                    expiresAtUtc = DateTimeOffset.UtcNow.AddHours(1),
+                    username = "read-only"
+                });
+                return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new StringContent(loginPayload)
+                };
+            }
+
+            dataRequestCount++;
+            return new HttpResponseMessage(dataRequestCount == 1
+                ? System.Net.HttpStatusCode.Unauthorized
+                : System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent("[]")
+            };
+        });
+        var client = CreateClient(handler, username: "read-only", password: "fixture-password");
+
+        var result = await client.GetDateMapAsync("2025-01-01", "2025-01-31", "Northern", CancellationToken.None);
+
+        Assert.Equal(HaaSResultState.Empty, result.State);
+        Assert.Equal(2, loginCount);
+        Assert.Equal(2, dataRequestCount);
+    }
+
+    [Fact]
+    public async Task StaticBearerTokenIsNotRefreshedAfterUnauthorizedResponse()
+    {
+        var handler = new StubHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized));
+        var client = CreateClient(handler);
+
+        var result = await client.GetDateMapAsync("2025-01-01", "2025-01-31", "Northern", CancellationToken.None);
+
+        Assert.Equal(HaaSResultState.AuthenticationError, result.State);
+    }
+
+    [Fact]
     public async Task EmptyFixtureResponseIsDistinguishableFromAnOutage()
     {
         var client = CreateClient(new StubHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
@@ -80,18 +142,54 @@ public sealed class HaaSClientTests
         Assert.Empty(result.Events);
     }
 
-    private static HaaSClient CreateClient(HttpMessageHandler handler, HaaSClientGate? gate = null)
+    private static HaaSClient CreateClient(
+        HttpMessageHandler handler,
+        HaaSClientGate? gate = null,
+        string? username = null,
+        string? password = null,
+        int timeoutSeconds = 5)
     {
         var http = new HttpClient(handler);
         var options = Options.Create(new HaaSOptions
         {
             BaseUrl = "https://haas.example.test",
-            BearerToken = "fixture-secret",
-            TimeoutSeconds = 5,
+            BearerToken = username is null ? "fixture-secret" : "",
+            Username = username ?? "",
+            Password = password ?? "",
+            TimeoutSeconds = timeoutSeconds,
             MaxEvents = 500,
             MaxResponseBytes = 2_000_000
         });
         return new HaaSClient(http, options, gate ?? new HaaSClientGate());
+    }
+
+    private sealed class StalledBodyHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new StalledReadStream())
+            });
+    }
+
+    private sealed class StalledReadStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
+        }
     }
 
     private sealed class DelayedHandler : HttpMessageHandler
