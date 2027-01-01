@@ -1,7 +1,13 @@
-@page "/"
+@page "/home"
+@attribute [Authorize]
 
-<main style="max-width: 48rem; margin: 4rem auto; font-family: system-ui, sans-serif">
-    <h1>HaaF — Explore History</h1>
-    <p>Follow an event, meet its actors, and discover the historical connections behind the headlines.</p>
-    <p>This is an initial, read-only application scaffold. Historical content and community features are not wired up yet.</p>
+<PageTitle>HaaF</PageTitle>
+
+<main class="haaf-shell">
+    <h1>HaaF</h1>
+    <p><a href="/earth">Open the historical Earth</a></p>
+    <form method="post" action="/api/auth/logout">
+        <AntiforgeryToken />
+        <button type="submit">Sign out</button>
+    </form>
 </main>

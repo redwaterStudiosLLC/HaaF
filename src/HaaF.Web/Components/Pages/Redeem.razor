@@ -1,0 +1,20 @@
+@page "/redeem"
+@attribute [AllowAnonymous]
+
+<PageTitle>Redeem invitation — HaaF</PageTitle>
+
+<main class="auth-card">
+    <h1>Redeem invitation</h1>
+    <form method="post" action="/api/auth/redeem">
+        <AntiforgeryToken />
+        <label for="token">Invitation token</label>
+        <input id="token" name="Token" required autocomplete="off" />
+        <label for="email">Email</label>
+        <input id="email" name="Email" type="email" required autocomplete="email" />
+        <label for="username">Username</label>
+        <input id="username" name="Username" required autocomplete="username" />
+        <label for="password">Password</label>
+        <input id="password" name="Password" type="password" required autocomplete="new-password" />
+        <button type="submit">Create account</button>
+    </form>
+</main>

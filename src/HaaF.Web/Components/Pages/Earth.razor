@@ -1,0 +1,173 @@
+@page "/"
+@page "/earth"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject IHaaSClient HaaS
+@using System.Globalization
+
+<PageTitle>Earth — HaaF</PageTitle>
+
+<section class="earth-layout">
+    <header class="earth-toolbar">
+        <div>
+            <h1>Historical Earth</h1>
+            <p>Explore HaaS Events by date and geography.</p>
+        </div>
+        <form @onsubmit="RefreshAsync" @onsubmit:preventDefault>
+            <label>From <input type="date" @bind="From" required /></label>
+            <label>Through <input type="date" @bind="Through" required /></label>
+            <button type="submit">@(Busy ? "Refresh again" : "Refresh")</button>
+        </form>
+    </header>
+
+    <div class="earth-grid">
+        <div>
+            <div id="haaf-cesium" class="earth-view"></div>
+            @if (!string.IsNullOrEmpty(StateMessage))
+            {
+                <p class="earth-state">@StateMessage</p>
+            }
+        </div>
+        <aside class="event-details">
+            @if (Selected is null)
+            {
+                <h2>Event details</h2>
+                <p>Select a map entity to see source information.</p>
+            }
+            else
+            {
+                <h2>@Selected.Name</h2>
+                <dl>
+                    <dt>Source ID</dt><dd>@Selected.EventId</dd>
+                    <dt>Source date</dt><dd>@Selected.TimeText</dd>
+                </dl>
+                @if (!string.IsNullOrWhiteSpace(Selected.Description))
+                {
+                    <p>@Selected.Description</p>
+                }
+                @if (Selected.Locations.Count == 0)
+                {
+                    <p class="earth-state">This Event has no associated geometry.</p>
+                }
+                else
+                {
+                    <p>@Selected.Locations.Count associated location(s).</p>
+                }
+            }
+        </aside>
+    </div>
+</section>
+
+@code {
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<Earth>? _dotNetRef;
+    private CancellationTokenSource? _refreshSource;
+    private IReadOnlyList<EventDateMapRow> _events = [];
+    private int _refreshId;
+
+    private DateTime From { get; set; } = new(2025, 1, 1);
+    private DateTime Through { get; set; } = new(2025, 12, 31);
+    private string StateMessage { get; set; } = "Loading the globe...";
+    private bool Busy { get; set; }
+    private EventDateMapRow? Selected { get; set; }
+
+    private sealed record GeometryRenderStats(int RenderedGeometryCount, int UnsupportedGeometryCount, int NoGeometryEventCount);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/cesium-poc.js");
+        _dotNetRef = DotNetObjectReference.Create(this);
+        await _module.InvokeVoidAsync("createViewer", "haaf-cesium", _dotNetRef);
+        await RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        _refreshSource?.Cancel();
+        _refreshSource?.Dispose();
+        _refreshSource = new CancellationTokenSource();
+        var token = _refreshSource.Token;
+        var requestId = ++_refreshId;
+
+        Busy = true;
+        Selected = null;
+        StateMessage = "Loading HaaS Events...";
+        StateHasChanged();
+
+        try
+        {
+            var result = await HaaS.GetDateMapAsync(
+                From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                Through.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                "Northern", token);
+            if (requestId == _refreshId)
+            {
+                _events = result.Events;
+                StateMessage = result.State switch
+                {
+                    HaaSResultState.Success => $"{result.Events.Count} Event(s) returned.",
+                    HaaSResultState.Empty => "No Events returned for this date range.",
+                    HaaSResultState.Partial => result.Message ?? "Partial Event results returned.",
+                    HaaSResultState.ConfigurationError => result.Message ?? "HaaS configuration or date range is invalid.",
+                    HaaSResultState.AuthenticationError => "HaaS authentication is not available. Live data is blocked.",
+                    HaaSResultState.RateLimited => result.Message ?? "HaaS request limit reached.",
+                    HaaSResultState.Unavailable => result.Message ?? "The HaaS service is unavailable.",
+                    _ => "The HaaS result could not be displayed."
+                };
+
+                if (_module is not null)
+                {
+                    var geometry = await _module.InvokeAsync<GeometryRenderStats>("setEvents", result.Events);
+                    var details = new List<string>();
+                    if (geometry.UnsupportedGeometryCount > 0)
+                        details.Add($"{geometry.UnsupportedGeometryCount} location(s) have missing or unsupported geometry");
+                    if (geometry.NoGeometryEventCount > 0)
+                        details.Add($"{geometry.NoGeometryEventCount} Event(s) have no locations");
+                    if (details.Count > 0)
+                        StateMessage += " " + string.Join("; ", details) + ".";
+                }
+            }
+        }
+        catch (OperationCanceledException) when (requestId != _refreshId || token.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (requestId == _refreshId)
+            {
+                Busy = false;
+                StateHasChanged();
+            }
+        }
+    }
+
+    [JSInvokable]
+    public Task SelectEventAsync(string eventId)
+    {
+        if (Guid.TryParse(eventId, out var id))
+        {
+            Selected = _events.FirstOrDefault(x => x.EventId == id);
+        }
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _refreshSource?.Cancel();
+        _refreshSource?.Dispose();
+        if (_module is not null)
+        {
+            await _module.InvokeVoidAsync("disposeViewer");
+            await _module.DisposeAsync();
+        }
+        _dotNetRef?.Dispose();
+    }
+}
