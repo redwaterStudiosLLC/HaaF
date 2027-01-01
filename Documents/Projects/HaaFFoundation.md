@@ -1,9 +1,17 @@
 # HaaF Foundation
-Version 0.3 | 2026-12-30 | Project inception
+Version 0.4 | 2027-01-01 | Stage 1 POC accepted and closed; Stage 2 remains separate follow-on work
 Owner: Mikael; coordination: Amanda; architecture: Arch-Nemesis; implementation: Codex.
 
 ## Objective and founder decisions
 Build an independently functioning authenticated HaaF prototype using CesiumJS, with real temporal geospatial data accessed through the HaaS API. Use invitation-only local HaaF accounts initially, not a shared RWS identity service. No public self-registration. Establish an independent HaaF database modeled on HaaS domain semantics with private/public visibility and ownership. HaaF is experience-first: Earth is the initial visual entry point; selecting an Event opens its Newspaper story. Validate customer behavior after initial release rather than blocking discovery on prelaunch research.
+
+## Stage 1 closure — founder decision, 2027-01-01
+
+Mikael accepts and closes the POC: technical viability has been demonstrated. The acceptance report in PR #21 records 35 passing tests and successful build; founder separately verified desktop browser operation and accepted clustering/label behavior. Reported tests were not independently rerun by the reviewer. Private/public entity ownership, Historical Trace and production performance testing are outside POC scope. The unmeasured browser performance baseline is not a closure dependency; retain the evidence gap for later measurement.
+
+Imagery licensing is transferred to a separate open compliance follow-up, not waived. Amanda tracks the existing Esri inquiry and written confirmation of permitted internal development use, public application rights, attribution, quotas and costs. No license grant is inferred; do not use imagery beyond established permissions, and do not release externally until rights are established. Use an appropriately licensed alternative if necessary. No paid commitment authorized.
+
+Stage 1 founder acceptance is distinct from PR integration and production readiness. Outstanding PRs follow normal review and merge governance. Stage 2 is follow-on work, not a condition of POC closure.
 
 ## Delivery stages
 Stage 1 — Proof of concept (POC): validate CesiumJS, real HaaS temporal geospatial API data, Event selection and basic details in the authenticated Foundation environment. Retain the existing identity, database, integration and operational requirements; detailed allocation of remaining work packages is subject to review.
@@ -28,7 +36,7 @@ Proposed behavior: selecting a discovery result focuses the relevant historical 
 8. Application shell: deliver the Stage 2 historical exploration workspace after POC acceptance; exact styling and responsive behavior remain subject to review.
 9. Operational foundation: configuration/secrets, logging without sensitive data, health checks, tests, independent deployment readiness and graceful handling of HaaS unavailability. No production deployment or spending implied.
 
-## Proposed acceptance gates
+## Original proposed acceptance gates (historical; Stage 1 closure decision above governs)
 - Invited local account can authenticate and log out; uninvited registration and unauthorized page/API access denied. Test expired and reused invitations.
 - CesiumJS interactive globe renders real HaaS Events with supported geography; temporal filtering works and selection displays story.
 - Historical Trace demonstrates supported backward traversal, subject to available API contracts.
