@@ -1,5 +1,6 @@
 let viewer;
 let dotNetRef;
+let selectionHandler;
 
 export function createViewer(elementId, dotNetObject) {
     dotNetRef = dotNetObject;
@@ -31,35 +32,44 @@ export function createViewer(elementId, dotNetObject) {
 }
 
 export function setEvents(events) {
-    if (!viewer) return;
+    if (!viewer) return { renderedGeometryCount: 0, unsupportedGeometryCount: 0, noGeometryEventCount: 0 };
 
     viewer.entities.removeAll();
-    let hasSupportedGeometry = false;
+    let renderedGeometryCount = 0;
+    let unsupportedGeometryCount = 0;
+    let noGeometryEventCount = 0;
 
     for (const event of events ?? []) {
-        for (const location of event.locations ?? []) {
-            if (!location.geoJson) continue;
+        if (!event.locations?.length) {
+            noGeometryEventCount++;
+            continue;
+        }
 
-            let geoJson;
-            try {
-                geoJson = typeof location.geoJson === "string"
-                    ? JSON.parse(location.geoJson)
-                    : location.geoJson;
-            } catch {
+        for (const location of event.locations) {
+            if (!location.geoJson) {
+                unsupportedGeometryCount++;
                 continue;
             }
 
-            const result = addGeometry(event, location, geoJson);
-            hasSupportedGeometry ||= result;
+            let geoJson;
+            try {
+                geoJson = typeof location.geoJson === "string" ? JSON.parse(location.geoJson) : location.geoJson;
+            } catch {
+                unsupportedGeometryCount++;
+                continue;
+            }
+
+            if (addGeometry(event, location, geoJson)) renderedGeometryCount++;
+            else unsupportedGeometryCount++;
         }
     }
 
-    if (hasSupportedGeometry) {
-        viewer.flyTo(viewer.entities, { duration: 1.25 });
-    }
+    if (renderedGeometryCount > 0) viewer.flyTo(viewer.entities, { duration: 1.25 });
+    return { renderedGeometryCount, unsupportedGeometryCount, noGeometryEventCount };
 }
 
 function addGeometry(event, location, geoJson) {
+    const properties = { eventId: event.eventId, locationId: location.locationId ?? null };
     const type = geoJson.type;
 
     if (type === "Point") {
@@ -69,60 +79,71 @@ function addGeometry(event, location, geoJson) {
             position: Cesium.Cartesian3.fromDegrees(coordinates[0], coordinates[1]),
             point: { pixelSize: 9, color: Cesium.Color.GOLD, outlineColor: Cesium.Color.WHITE, outlineWidth: 1 },
             label: { text: event.name, font: "14px sans-serif", pixelOffset: new Cesium.Cartesian2(10, -10) },
-            properties: { eventId: event.eventId }
+            properties
         });
-        addUncertainty(location, coordinates);
+        addUncertainty(event, location, coordinates);
         return true;
     }
 
     if (type === "Polygon") {
-        const positions = outerRingPositions(geoJson.coordinates);
-        if (!positions) return false;
+        const hierarchy = polygonHierarchy(geoJson.coordinates);
+        if (!hierarchy) return false;
         viewer.entities.add({
-            polygon: { hierarchy: positions, material: Cesium.Color.GOLD.withAlpha(0.35), outline: true, outlineColor: Cesium.Color.WHITE },
+            polygon: { hierarchy, material: Cesium.Color.GOLD.withAlpha(0.35), outline: true, outlineColor: Cesium.Color.WHITE },
             label: { text: event.name, font: "14px sans-serif", pixelOffset: new Cesium.Cartesian2(10, -10) },
-            properties: { eventId: event.eventId }
+            properties
         });
         return true;
     }
 
     if (type === "MultiPoint") {
-        let count = 0;
-        for (const coordinates of geoJson.coordinates ?? []) {
-            if (!validCoordinate(coordinates)) continue;
+        const coordinatesList = geoJson.coordinates;
+        if (!Array.isArray(coordinatesList) || coordinatesList.length === 0 || !coordinatesList.every(validCoordinate)) return false;
+        for (const coordinates of coordinatesList) {
             viewer.entities.add({
                 position: Cesium.Cartesian3.fromDegrees(coordinates[0], coordinates[1]),
                 point: { pixelSize: 8, color: Cesium.Color.GOLD, outlineColor: Cesium.Color.WHITE, outlineWidth: 1 },
-                properties: { eventId: event.eventId }
+                properties
             });
-            addUncertainty(location, coordinates);
-            count++;
+            addUncertainty(event, location, coordinates);
         }
-        if (count > 0) return true;
+        return true;
     }
 
     if (type === "MultiPolygon") {
-        let count = 0;
-        for (const polygon of geoJson.coordinates ?? []) {
-            const positions = outerRingPositions(polygon);
-            if (!positions) continue;
+        const polygons = geoJson.coordinates;
+        if (!Array.isArray(polygons) || polygons.length === 0) return false;
+        const hierarchies = polygons.map(polygonHierarchy);
+        if (hierarchies.some(hierarchy => !hierarchy)) return false;
+        for (const hierarchy of hierarchies) {
             viewer.entities.add({
-                polygon: { hierarchy: positions, material: Cesium.Color.GOLD.withAlpha(0.35), outline: true, outlineColor: Cesium.Color.WHITE },
-                properties: { eventId: event.eventId }
+                polygon: { hierarchy, material: Cesium.Color.GOLD.withAlpha(0.35), outline: true, outlineColor: Cesium.Color.WHITE },
+                properties
             });
-            count++;
         }
-        if (count > 0) return true;
+        return true;
     }
 
     return false;
 }
 
-function outerRingPositions(polygon) {
-    const ring = polygon?.[0];
-    if (!Array.isArray(ring) || ring.length < 3) return null;
-    const degrees = ring.filter(validCoordinate).map(x => [x[0], x[1]]).flat();
-    return degrees.length >= 6 ? Cesium.Cartesian3.fromDegreesArray(degrees) : null;
+function polygonHierarchy(rings) {
+    if (!Array.isArray(rings) || rings.length === 0) return null;
+    const positions = ringPositions(rings[0]);
+    if (!positions) return null;
+    const holes = [];
+    for (const ring of rings.slice(1)) {
+        const holePositions = ringPositions(ring);
+        if (!holePositions) return null;
+        holes.push(new Cesium.PolygonHierarchy(holePositions));
+    }
+    return new Cesium.PolygonHierarchy(positions, holes);
+}
+
+function ringPositions(ring) {
+    if (!Array.isArray(ring) || ring.length < 4 || !ring.every(validCoordinate)) return null;
+    const degrees = ring.map(coordinate => [coordinate[0], coordinate[1]]).flat();
+    return Cesium.Cartesian3.fromDegreesArray(degrees);
 }
 
 function validCoordinate(coordinate) {
@@ -132,7 +153,7 @@ function validCoordinate(coordinate) {
         coordinate[1] >= -90 && coordinate[1] <= 90;
 }
 
-function addUncertainty(location, coordinates) {
+function addUncertainty(event, location, coordinates) {
     if (!location.uncertaintyRadiusMeters || location.uncertaintyRadiusMeters <= 0) return;
     viewer.entities.add({
         position: Cesium.Cartesian3.fromDegrees(coordinates[0], coordinates[1]),
@@ -143,11 +164,13 @@ function addUncertainty(location, coordinates) {
             outline: true,
             outlineColor: Cesium.Color.CYAN.withAlpha(0.5)
         },
-        properties: { eventId: location.locationId ?? "" }
+        properties: { eventId: event.eventId, locationId: location.locationId ?? null }
     });
 }
 
 export function disposeViewer() {
+    selectionHandler?.destroy();
+    selectionHandler = null;
     if (viewer) {
         viewer.destroy();
         viewer = null;
@@ -155,13 +178,12 @@ export function disposeViewer() {
     dotNetRef = null;
 }
 
-export async function initializeSelection() {
+export function initializeSelection() {
     if (!viewer) return;
-    const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
-    handler.setInputAction(async movement => {
+    selectionHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+    selectionHandler.setInputAction(async movement => {
         const picked = viewer.scene.pick(movement.position);
-        if (picked?.id?.properties?.eventId && dotNetRef) {
-            await dotNetRef.invokeMethodAsync("SelectEventAsync", picked.id.properties.eventId.getValue());
-        }
+        const eventId = picked?.id?.properties?.eventId?.getValue();
+        if (eventId && dotNetRef) await dotNetRef.invokeMethodAsync("SelectEventAsync", eventId);
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 }

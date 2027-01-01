@@ -4,10 +4,11 @@
 
 - HaaF and HaaS use separate SQL databases and credentials. HaaF has no HaaS database connection or migration reference.
 - The HaaS candidate is `GET /api/events/date-map?from={value}&through={value}&hemisphere={value}`.
-- Authentication is JWT bearer authentication in the HaaS source; runtime login, least-privilege service identity, token lifetime and deployed contract remain unverified.
+- Authentication is JWT bearer; local OpenAPI verified `POST /api/auth/login` and `GET /api/events/date-map`. Login returns an `AccessToken` and expiry. The read-only account's authorization scope still requires confirmation.
 - The source DTO names are `EventDateMapRow`, `EventDateMapLocation` and `EventDateMapTime`. GeoJSON is a string and must be parsed and validated.
-- The POC caps modern ISO ranges at 366 days and response data at 500 Events and 2 MB.
-- Unsupported GeoJSON types and missing geometry are not rendered or fabricated.
+- The POC accepts explicit `yyyy-MM-dd` date inputs only, caps ranges at 366 days, and caps responses at 500 Events and 2 MB.
+- HaaS access is limited at the shared client boundary to 20 requests/minute and 3 concurrent requests.
+- Point, MultiPoint, Polygon (including holes) and MultiPolygon geometry are supported; unsupported or missing geometry is reported, never fabricated.
 
 ## Local SQL Server setup
 
@@ -17,6 +18,7 @@ Configure through environment variables or user secrets:
 
 - `ConnectionStrings__HaaFDatabase`
 - `HAAF_BOOTSTRAP_ADMIN_USERNAME`
+- `HAAF_BOOTSTRAP_ADMIN_EMAIL`
 - `HAAF_BOOTSTRAP_ADMIN_PASSWORD`
 - `HaaS__BaseUrl`
 - `HaaS__BearerToken` for a pre-issued token, or both `HaaS__Username` and `HaaS__Password` for server-side JWT login
@@ -34,7 +36,7 @@ dotnet ef database update --project src/HaaF.Web/HaaF.Web.csproj --startup-proje
 
 ## Bootstrap and invitations
 
-Set the bootstrap administrator variables only for the local provisioning process, restart the application, and then remove or rotate the password environment value.
+Set the bootstrap administrator username, email and password only for local provisioning. Bootstrap creates a new admin only; it never elevates an existing ordinary account. All role-creation and assignment failures are checked. Restart the application, then remove or rotate the password environment value.
 
 Open `/admin` as the Administrator, enter an invitee email, and copy the returned token and 72-hour expiry. The founder may deliver these values manually; never paste them into logs or source control.
 
@@ -44,9 +46,9 @@ The application exposes no public registration route. Page and data endpoints re
 
 ## HaaS service credential
 
-Configure a read-only, least-privileged HaaS service identity. The credential must be able to read `GET /api/events/date-map` only if that route is part of the target's authorization policy.
+Configure `HaaS:Username=haaf-readonly` and its password using user secrets or environment variables. HaaF posts credentials to `POST /api/auth/login`, caches the returned JWT in server memory until shortly before expiry, and sends it only as a bearer header to `GET /api/events/date-map`.
 
-Do not use a privileged administrator account or human credentials. The runtime login endpoint, deployed OpenAPI and token issuance contract are live blockers until separately confirmed.
+The endpoint returns 401 without authentication and the login route is available. Verify the account's least-privilege authorization scope before operational acceptance; do not use a privileged administrator account or any human credentials.
 
 ## Cesium assets and imagery
 
@@ -87,10 +89,16 @@ Record the following for desktop and mobile:
 - WebGL availability and fallback behavior
 - Browser and device information
 
-## Remaining live blockers
+## Validation completed in this development environment
 
-- Deployed HaaS base URL/OpenAPI availability
-- Confirmed least-privilege JWT bearer credential and issuance method
-- Runtime response shape verification
-- Live Event/date/geography acceptance smoke test
-- Confirmation of exact imagery production usage policy
+- `dotnet test HaaF.sln --nologo`: 23 tests passed, including isolated relational Identity/invitation tests, concurrent invitation redemption, and HTTP/static-asset boundary tests.
+- HaaS OpenAPI and health endpoint were reachable at the configured local URL; unauthenticated date-map access returned 401.
+- Authenticated HaaF-to-HaaS smoke test for 2026-12-01 through 2026-12-31 returned 72 Events and 57 Locations. The temporary HaaF SQL database was migrated for the test and dropped afterward.
+- Microsoft Edge headless rendered the HaaF login route. Automated HTTP smoke tests separately verify that the authenticated Earth route renders the Cesium host and the Cesium JS module is served.
+
+## Remaining acceptance checks
+
+- Confirm the `haaf-readonly` account is authorized only for the intended HaaS read endpoint.
+- Run the live Event/date/geography smoke test with a second date window and inspect source IDs and geometry interactively.
+- Confirm final imagery tile-host usage policy before any external/public deployment.
+- Run interactive globe selection/geometry checks and record desktop/mobile performance baselines.

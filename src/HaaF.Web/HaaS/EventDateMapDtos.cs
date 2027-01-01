@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace HaaF.Web.HaaS;
 
 public sealed record EventDateMapRow(
@@ -39,5 +37,6 @@ public enum HaaSResultState
     Partial,
     ConfigurationError,
     AuthenticationError,
+    RateLimited,
     Unavailable
 }

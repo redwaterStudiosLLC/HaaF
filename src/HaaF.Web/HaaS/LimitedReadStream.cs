@@ -28,7 +28,9 @@ internal sealed class LimitedReadStream : Stream
         var remaining = (int)(_limit - _position);
         if (remaining <= 0)
         {
-            throw new InvalidOperationException("The HaaS response exceeded the configured byte limit.");
+            Span<byte> extra = stackalloc byte[1];
+            if (_inner.Read(extra) == 0) return 0;
+            throw new InvalidDataException("The HaaS response exceeded the configured byte limit.");
         }
         var read = _inner.Read(buffer, offset, Math.Min(count, remaining));
         _position += read;
@@ -40,7 +42,9 @@ internal sealed class LimitedReadStream : Stream
         var remaining = _limit - _position;
         if (remaining <= 0)
         {
-            throw new InvalidOperationException("The HaaS response exceeded the configured byte limit.");
+            var extra = new byte[1];
+            if (await _inner.ReadAsync(extra, cancellationToken) == 0) return 0;
+            throw new InvalidDataException("The HaaS response exceeded the configured byte limit.");
         }
         var read = await _inner.ReadAsync(buffer[..(int)Math.Min(buffer.Length, remaining)], cancellationToken);
         _position += read;

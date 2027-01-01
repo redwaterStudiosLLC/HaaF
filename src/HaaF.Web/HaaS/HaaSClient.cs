@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Globalization;
 using Microsoft.Extensions.Options;
 
 namespace HaaF.Web.HaaS;
@@ -9,18 +10,25 @@ public sealed class HaaSClient : IHaaSClient
 {
     private readonly HttpClient _http;
     private readonly HaaSOptions _options;
+    private readonly HaaSClientGate _gate;
     private readonly SemaphoreSlim _tokenLock = new(1, 1);
     private string? _accessToken;
     private DateTimeOffset _expiresAtUtc;
 
-    public HaaSClient(HttpClient http, IOptions<HaaSOptions> options)
+    public HaaSClient(HttpClient http, IOptions<HaaSOptions> options, HaaSClientGate gate)
     {
         _http = http;
         _options = options.Value;
+        _gate = gate;
     }
 
     public async Task<HaaSQueryResult> GetDateMapAsync(string from, string through, string hemisphere, CancellationToken cancellationToken)
     {
+        if (!ValidateBoundedRange(from, through, out var rangeError))
+        {
+            return new HaaSQueryResult([], HaaSResultState.ConfigurationError, rangeError);
+        }
+
         if (!Uri.TryCreate(_options.BaseUrl, UriKind.Absolute, out var baseUri) ||
             (!baseUri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) &&
              !(baseUri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) && baseUri.IsLoopback)))
@@ -29,16 +37,39 @@ public sealed class HaaSClient : IHaaSClient
                 "HaaS is not configured with an allowed base URL.");
         }
 
-        var accessToken = await EnsureAccessTokenAsync(cancellationToken);
+        using var requestLease = await _gate.TryAcquireAsync(cancellationToken);
+        if (requestLease is null)
+        {
+            return new HaaSQueryResult([], HaaSResultState.RateLimited,
+                "The HaaS request limit has been reached. Try again shortly.");
+        }
+
+        string? accessToken;
+        try
+        {
+            accessToken = await EnsureAccessTokenAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            return new HaaSQueryResult([], HaaSResultState.Unavailable, "The HaaS authentication request timed out.");
+        }
+        catch (HttpRequestException)
+        {
+            return new HaaSQueryResult([], HaaSResultState.Unavailable, "The HaaS authentication service could not be reached.");
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return new HaaSQueryResult([], HaaSResultState.Unavailable, "The HaaS authentication response was invalid.");
+        }
+
         if (accessToken is null)
         {
             return new HaaSQueryResult([], HaaSResultState.AuthenticationError,
-                "A HaaS read credential is not configured or could not be issued.");
-        }
-
-        if (!ValidateBoundedRange(from, through, out var rangeError))
-        {
-            return new HaaSQueryResult([], HaaSResultState.ConfigurationError, rangeError);
+                "A HaaS read credential was rejected or is not configured.");
         }
 
         var relative = $"api/events/date-map?from={Uri.EscapeDataString(from)}&through={Uri.EscapeDataString(through)}&hemisphere={Uri.EscapeDataString(hemisphere)}";
@@ -110,10 +141,10 @@ public sealed class HaaSClient : IHaaSClient
                 return new HaaSQueryResult([], HaaSResultState.Unavailable,
                     "The HaaS request timed out.");
             }
-            catch (System.Text.Json.JsonException)
+            catch (Exception exception) when (exception is System.Text.Json.JsonException or InvalidDataException)
             {
                 return new HaaSQueryResult([], HaaSResultState.Unavailable,
-                    "HaaS returned an unexpected data shape.");
+                    "HaaS returned an unexpected or oversized response.");
             }
             catch (HttpRequestException)
             {
@@ -163,10 +194,11 @@ public sealed class HaaSClient : IHaaSClient
             using var login = new HttpRequestMessage(HttpMethod.Post, new Uri(baseUri, "api/auth/login"));
             login.Content = JsonContent.Create(new { username = _options.Username, password = _options.Password });
             using var response = await _http.SendAsync(login, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            if (!response.IsSuccessStatusCode)
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
                 return null;
             }
+            response.EnsureSuccessStatusCode();
 
             var payload = await response.Content.ReadFromJsonAsync<HaaSLoginResponse>(
                 new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }, cancellationToken);
@@ -179,9 +211,9 @@ public sealed class HaaSClient : IHaaSClient
             _expiresAtUtc = payload.ExpiresAtUtc;
             return _accessToken;
         }
-        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or System.Text.Json.JsonException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return null;
+            throw;
         }
         finally
         {
@@ -191,29 +223,23 @@ public sealed class HaaSClient : IHaaSClient
 
     public static bool ValidateBoundedRange(string from, string through, out string error)
     {
-        if (string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(through))
+        if (!DateOnly.TryParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var fromDate) ||
+            !DateOnly.TryParseExact(through, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var throughDate))
         {
-            error = "Both date/range expressions are required.";
-            return false;
-        }
-        if (from.Length > 64 || through.Length > 64)
-        {
-            error = "Date/range expressions exceed the POC input limit.";
+            error = "Dates must be explicit ISO calendar dates (yyyy-MM-dd); unbounded and ambiguous expressions are not accepted.";
             return false;
         }
 
-        if (DateTime.TryParse(from, out var fromDate) && DateTime.TryParse(through, out var throughDate))
+        if (throughDate < fromDate)
         {
-            if (throughDate < fromDate)
-            {
-                error = "The through date is before the from date.";
-                return false;
-            }
-            if ((throughDate - fromDate).TotalDays > 366)
-            {
-                error = "The POC date range is limited to 366 days.";
-                return false;
-            }
+            error = "The through date is before the from date.";
+            return false;
+        }
+
+        if (throughDate.DayNumber - fromDate.DayNumber > 366)
+        {
+            error = "The POC date range is limited to 366 days.";
+            return false;
         }
 
         error = "";

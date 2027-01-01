@@ -14,10 +14,11 @@ public sealed class HaaSPocTests
     }
 
     [Fact]
-    public void DateRangeKeepsOriginalHistoricalExpressionsWithoutProjection()
+    public void DateRangeRejectsBceAndAmbiguousExpressionsForQueryBounds()
     {
-        Assert.True(HaaSClient.ValidateBoundedRange("44 BCE", "44 BCE", out _));
-        Assert.True(HaaSClient.ValidateBoundedRange("Roman Empire era", "Ancient Rome", out _));
+        Assert.False(HaaSClient.ValidateBoundedRange("44 BCE", "44 BCE", out _));
+        Assert.False(HaaSClient.ValidateBoundedRange("Roman Empire era", "Ancient Rome", out _));
+        Assert.False(HaaSClient.ValidateBoundedRange("", "2025-12-31", out _));
     }
 
     [Fact]

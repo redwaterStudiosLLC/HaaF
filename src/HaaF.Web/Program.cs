@@ -19,6 +19,9 @@ builder.Services.AddHealthChecks();
 
 builder.Services.AddDbContext<HaaFDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("HaaFDatabase")));
+builder.Services.AddScoped<InvitationRedemptionService>();
+builder.Services.AddScoped<AdministratorBootstrapper>();
+builder.Services.AddSingleton<HaaSClientGate>();
 
 builder.Services.AddIdentityCore<HaaFUser>(options =>
 {
@@ -38,6 +41,33 @@ builder.Services.AddIdentityCore<HaaFUser>(options =>
 
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
     .AddIdentityCookies();
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.Events.OnRedirectToLogin = context =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api"))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        }
+        else
+        {
+            context.Response.Redirect(context.RedirectUri);
+        }
+        return Task.CompletedTask;
+    };
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api"))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        }
+        else
+        {
+            context.Response.Redirect(context.RedirectUri);
+        }
+        return Task.CompletedTask;
+    };
+});
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -69,6 +99,7 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 app.UseHttpsRedirection();
+app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
@@ -94,8 +125,20 @@ app.MapPost("/api/auth/login", async (
 })
 .RequireRateLimiting("auth");
 
-app.MapPost("/api/auth/logout", async (SignInManager<HaaFUser> signInManager) =>
+app.MapPost("/api/auth/logout", async (
+    HttpContext context,
+    IAntiforgery antiforgery,
+    SignInManager<HaaFUser> signInManager) =>
 {
+    try
+    {
+        await antiforgery.ValidateRequestAsync(context);
+    }
+    catch (AntiforgeryValidationException)
+    {
+        return Results.BadRequest("Invalid antiforgery token.");
+    }
+
     await signInManager.SignOutAsync();
     return Results.Redirect("/login");
 }).RequireAuthorization();
@@ -145,47 +188,20 @@ app.MapPost("/api/invitations", async (
 
 app.MapPost("/api/auth/redeem", async (
     [FromForm] RedeemForm form,
-    HaaFDbContext db,
-    UserManager<HaaFUser> users,
+    InvitationRedemptionService redemption,
     SignInManager<HaaFUser> signInManager,
     CancellationToken cancellationToken) =>
 {
-    var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(form.Token.Trim()))).ToLowerInvariant();
-    var invitation = await db.Invitations.FirstOrDefaultAsync(x => x.TokenHash == hash, cancellationToken);
-    if (invitation is null || invitation.RedeemedAtUtc is not null || invitation.ExpiresAtUtc <= DateTimeOffset.UtcNow)
+    var result = await redemption.RedeemAsync(
+        form.Token, form.Email, form.Username, form.Password, cancellationToken);
+    if (!result.Succeeded)
     {
-        return Results.BadRequest("The invitation is invalid, expired, or already used.");
+        return Results.BadRequest(result.Failure == InvitationRedemptionFailure.AccountRejected
+            ? "Account details were rejected. Check the password requirements or choose a different username."
+            : "The invitation is invalid, expired, already used, or does not match the email.");
     }
 
-    if (!string.Equals(invitation.Email, form.Email.Trim(), StringComparison.OrdinalIgnoreCase))
-    {
-        return Results.BadRequest("The invitation email does not match.");
-    }
-
-    if (await users.FindByEmailAsync(invitation.Email) is not null)
-    {
-        return Results.BadRequest("An account already exists for this email.");
-    }
-
-    var user = new HaaFUser
-    {
-        Id = Guid.NewGuid(),
-        UserName = form.Username.Trim(),
-        Email = invitation.Email,
-        EmailConfirmed = true
-    };
-
-    var create = await users.CreateAsync(user, form.Password);
-    if (!create.Succeeded)
-    {
-        return Results.BadRequest(string.Join(" ", create.Errors.Select(x => x.Description)));
-    }
-
-    invitation.RedeemedAtUtc = DateTimeOffset.UtcNow;
-    invitation.RedeemedByUserId = user.Id;
-    await db.SaveChangesAsync(cancellationToken);
-
-    await signInManager.SignInAsync(user, isPersistent: true);
+    await signInManager.SignInAsync(result.User!, isPersistent: true);
     return Results.Redirect("/earth");
 })
 .RequireRateLimiting("auth");
@@ -213,8 +229,9 @@ app.Run();
 static async Task BootstrapAdministratorAsync(WebApplication app)
 {
     var username = app.Configuration["HAAF_BOOTSTRAP_ADMIN_USERNAME"];
+    var email = app.Configuration["HAAF_BOOTSTRAP_ADMIN_EMAIL"];
     var password = app.Configuration["HAAF_BOOTSTRAP_ADMIN_PASSWORD"];
-    if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
+    if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
     {
         return;
     }
@@ -222,31 +239,12 @@ static async Task BootstrapAdministratorAsync(WebApplication app)
     try
     {
         using var scope = app.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<HaaFDbContext>();
-        var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
-        var users = scope.ServiceProvider.GetRequiredService<UserManager<HaaFUser>>();
-
-        if (!await roles.RoleExistsAsync("Administrator"))
+        var bootstrapper = scope.ServiceProvider.GetRequiredService<AdministratorBootstrapper>();
+        var result = await bootstrapper.CreateFirstAdministratorAsync(username, email, password);
+        if (!result.Succeeded)
         {
-            await roles.CreateAsync(new IdentityRole<Guid> { Id = Guid.NewGuid(), Name = "Administrator", NormalizedName = "ADMINISTRATOR" });
-        }
-
-        var user = await users.FindByNameAsync(username);
-        if (user is null)
-        {
-            user = new HaaFUser { Id = Guid.NewGuid(), UserName = username, EmailConfirmed = true };
-            var created = await users.CreateAsync(user, password);
-            if (!created.Succeeded)
-            {
-                app.Logger.LogWarning("The bootstrap administrator was not created: {Errors}",
-                    string.Join("; ", created.Errors.Select(x => x.Description)));
-                return;
-            }
-        }
-
-        if (!await users.IsInRoleAsync(user, "Administrator"))
-        {
-            await users.AddToRoleAsync(user, "Administrator");
+            app.Logger.LogWarning("The bootstrap administrator was not created: {Errors}",
+                string.Join("; ", result.Errors.Select(x => x.Description)));
         }
     }
     catch (Exception exception) when (exception is DbUpdateException or Microsoft.Data.SqlClient.SqlException)

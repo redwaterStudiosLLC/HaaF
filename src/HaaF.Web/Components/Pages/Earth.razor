@@ -1,9 +1,11 @@
 @page "/"
 @page "/earth"
 @attribute [Authorize]
+@rendermode InteractiveServer
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject IHaaSClient HaaS
+@using System.Globalization
 
 <PageTitle>Earth — HaaF</PageTitle>
 
@@ -14,9 +16,9 @@
             <p>Explore HaaS Events by date and geography.</p>
         </div>
         <form @onsubmit="RefreshAsync" @onsubmit:preventDefault>
-            <label>From <input type="text" @bind="From" /></label>
-            <label>Through <input type="text" @bind="Through" /></label>
-            <button type="submit" disabled="@Busy">@(Busy ? "Loading..." : "Refresh")</button>
+            <label>From <input type="date" @bind="From" required /></label>
+            <label>Through <input type="date" @bind="Through" required /></label>
+            <button type="submit">@(Busy ? "Refresh again" : "Refresh")</button>
         </form>
     </header>
 
@@ -63,12 +65,15 @@
     private DotNetObjectReference<Earth>? _dotNetRef;
     private CancellationTokenSource? _refreshSource;
     private IReadOnlyList<EventDateMapRow> _events = [];
+    private int _refreshId;
 
-    private string From { get; set; } = "2025-01-01";
-    private string Through { get; set; } = "2025-12-31";
+    private DateTime From { get; set; } = new(2025, 1, 1);
+    private DateTime Through { get; set; } = new(2025, 12, 31);
     private string StateMessage { get; set; } = "Loading the globe...";
     private bool Busy { get; set; }
     private EventDateMapRow? Selected { get; set; }
+
+    private sealed record GeometryRenderStats(int RenderedGeometryCount, int UnsupportedGeometryCount, int NoGeometryEventCount);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -89,6 +94,7 @@
         _refreshSource?.Dispose();
         _refreshSource = new CancellationTokenSource();
         var token = _refreshSource.Token;
+        var requestId = ++_refreshId;
 
         Busy = true;
         Selected = null;
@@ -97,8 +103,11 @@
 
         try
         {
-            var result = await HaaS.GetDateMapAsync(From, Through, "Northern", token);
-            if (!ReferenceEquals(result, null) && token == _refreshSource.Token)
+            var result = await HaaS.GetDateMapAsync(
+                From.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                Through.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                "Northern", token);
+            if (requestId == _refreshId)
             {
                 _events = result.Events;
                 StateMessage = result.State switch
@@ -106,25 +115,32 @@
                     HaaSResultState.Success => $"{result.Events.Count} Event(s) returned.",
                     HaaSResultState.Empty => "No Events returned for this date range.",
                     HaaSResultState.Partial => result.Message ?? "Partial Event results returned.",
-                    HaaSResultState.ConfigurationError => "HaaS configuration is missing or invalid.",
+                    HaaSResultState.ConfigurationError => result.Message ?? "HaaS configuration or date range is invalid.",
                     HaaSResultState.AuthenticationError => "HaaS authentication is not available. Live data is blocked.",
+                    HaaSResultState.RateLimited => result.Message ?? "HaaS request limit reached.",
                     HaaSResultState.Unavailable => result.Message ?? "The HaaS service is unavailable.",
                     _ => "The HaaS result could not be displayed."
                 };
 
                 if (_module is not null)
                 {
-                    await _module.InvokeVoidAsync("setEvents", result.Events);
+                    var geometry = await _module.InvokeAsync<GeometryRenderStats>("setEvents", result.Events);
+                    var details = new List<string>();
+                    if (geometry.UnsupportedGeometryCount > 0)
+                        details.Add($"{geometry.UnsupportedGeometryCount} location(s) have missing or unsupported geometry");
+                    if (geometry.NoGeometryEventCount > 0)
+                        details.Add($"{geometry.NoGeometryEventCount} Event(s) have no locations");
+                    if (details.Count > 0)
+                        StateMessage += " " + string.Join("; ", details) + ".";
                 }
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (requestId != _refreshId || token.IsCancellationRequested)
         {
-            StateMessage = "Previous request cancelled.";
         }
         finally
         {
-            if (token == _refreshSource.Token)
+            if (requestId == _refreshId)
             {
                 Busy = false;
                 StateHasChanged();
