@@ -16,7 +16,7 @@ export function createViewer(elementId, dotNetObject) {
 
     const satelliteImagery = new Cesium.UrlTemplateImageryProvider({
         url: "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-        credit: "Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community"
+        credit: "Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community"
     });
 
     viewer = new Cesium.Viewer(elementId, {

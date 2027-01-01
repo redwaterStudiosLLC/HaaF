@@ -55,7 +55,7 @@ The endpoint returns 401 without authentication and the login route is available
 - CesiumJS: pinned to `1.135.0`, loaded from an exact unpkg URL.
 - Terrain: ellipsoid terrain only; no Cesium ion terrain or world assets.
 - Imagery: Esri World Imagery global satellite tiles, with visible attribution. No terrain, 3D buildings, or ion assets are enabled.
-- Licensing: Apache-2.0 applies to CesiumJS. Esri imagery is served by ArcGIS Online; confirm the provider's current usage terms, attribution requirements, and suitability before external/public deployment.
+- Licensing: Apache-2.0 applies to CesiumJS. Esri World Imagery uses the Esri Master License Agreement; the service's current attribution and export restriction are documented in the [Stage 1 acceptance report](HaaF-Foundation-Stage-1-Acceptance.md). Confirm public-app rights and usage limits before external deployment.
 - Individual Event markers display a short 3–7-word teaser anchored to the marker. Cesium's built-in label clustering replaces overlapping teasers with distinct Event counts until zoom separates them; marker points remain visible.
 - Clicking a cluster cycles through its Events, including Events at identical coordinates. The selected Event's highlighted marker and teaser remain visible until another Event is selected; full title and description remain in the details panel.
 - No Cesium ion access token is configured.
@@ -95,14 +95,12 @@ Record the following for desktop and mobile:
 
 ## Validation completed in this development environment
 
-- `dotnet test HaaF.sln --nologo`: 27 tests passed, including isolated relational Identity/invitation tests, concurrent invitation redemption, HTTP/static-asset boundaries, stalled-body timeout, JWT refresh, and deadline-edge retry regression coverage.
-- HaaS OpenAPI and health endpoint were reachable at the configured local URL; unauthenticated date-map access returned 401.
-- Authenticated HaaF-to-HaaS smoke test for 2026-12-01 through 2026-12-31 returned 72 Events and 57 Locations. The temporary HaaF SQL database was migrated for the test and dropped afterward.
-- Microsoft Edge headless rendered the HaaF login route. Automated HTTP smoke tests separately verify that the authenticated Earth route renders the Cesium host and the Cesium JS module is served.
+See the [HaaF Foundation Stage 1 POC acceptance report](HaaF-Foundation-Stage-1-Acceptance.md) for methods, expected and actual results, statuses, evidence, limitations, and the founder-acceptance recommendation.
+
+The live December 2026 date-map returned 72 Events, 58 Location associations, and 43 unique Location IDs; repeated queries returned the same Event IDs. The acceptance report records the local HaaF database check, current Esri attribution, and outstanding blockers. Automated tests cover the authenticated Earth host, invitation-only account flow, protected endpoints, DTO compatibility, and bounded HaaS degradation.
 
 ## Remaining acceptance checks
 
-- Confirm the `haaf-readonly` account is authorized only for the intended HaaS read endpoint.
-- Run the live Event/date/geography smoke test with a second date window and inspect source IDs and geometry interactively.
-- Confirm final imagery tile-host usage policy before any external/public deployment.
-- Run interactive globe selection/geometry checks and record desktop/mobile performance baselines.
+- Resolve the Esri Master License Agreement/public-app rights and confirm applicable usage limits before external/public use.
+- Capture authenticated desktop/mobile globe-load, imagery-network, Event-refresh, and browser-error baselines; current timing evidence is limited to direct HaaS API requests.
+- Confirm the HaaS service credential's complete authorization scope with the HaaS owner before operational use.

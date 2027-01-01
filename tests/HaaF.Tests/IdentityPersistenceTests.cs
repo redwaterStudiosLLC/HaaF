@@ -58,6 +58,24 @@ public sealed class IdentityPersistenceTests
     }
 
     [Fact]
+    public async Task UnknownTokenAndMismatchedEmailAreRejectedWithoutClaimingInvitation()
+    {
+        await using var host = await IdentityTestHost.CreateAsync();
+        const string token = "known-token";
+        await host.AddInvitationAsync(token, "invitee@example.test", DateTimeOffset.UtcNow.AddHours(1));
+
+        var unknown = await host.RedeemAsync("unknown-token", "invitee@example.test", "invitee", "ValidPassword-123A");
+        var mismatched = await host.RedeemAsync(token, "other@example.test", "invitee", "ValidPassword-123A");
+        var invitation = await host.FindInvitationAsync(token);
+
+        Assert.False(unknown.Succeeded);
+        Assert.False(mismatched.Succeeded);
+        Assert.Equal(0, await host.UserCountAsync());
+        Assert.Null(invitation!.RedeemedAtUtc);
+        Assert.Null(invitation.RedeemedByUserId);
+    }
+
+    [Fact]
     public async Task ConcurrentInvitationRedemptionAllowsAtMostOneAccount()
     {
         await using var host = await IdentityTestHost.CreateAsync();

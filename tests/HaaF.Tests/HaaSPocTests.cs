@@ -48,6 +48,10 @@ public sealed class HaaSPocTests
         Assert.Equal("44 BCE", row.TimeText);
         Assert.Equal(2, row.Locations.Count);
         Assert.Equal(Guid.Parse("22222222-2222-2222-2222-222222222222"), row.Locations[0].LocationId);
+        using var point = JsonDocument.Parse(row.Locations[0].GeoJson);
+        var coordinates = point.RootElement.GetProperty("coordinates");
+        Assert.Equal(12.4924, coordinates[0].GetDouble());
+        Assert.Equal(41.8902, coordinates[1].GetDouble());
     }
 
     [Fact]

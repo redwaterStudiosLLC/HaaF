@@ -21,7 +21,7 @@ internal sealed class ReviewTestAuthenticationHandler(
 
         var claims = new List<Claim>
         {
-            new(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+            new(ClaimTypes.NameIdentifier, Guid.Empty.ToString()),
             new(ClaimTypes.Name, userName)
         };
         if (Request.Headers.ContainsKey("X-Test-Admin"))
