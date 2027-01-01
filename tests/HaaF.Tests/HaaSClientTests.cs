@@ -79,6 +79,18 @@ public sealed class HaaSClientTests
     }
 
     [Fact]
+    public async Task TransportFailureNearDeadlineReturnsUnavailableInsteadOfThrowing()
+    {
+        var client = CreateClient(new SlowTransportFailureHandler(), timeoutSeconds: 1);
+
+        var result = await client.GetDateMapAsync("2025-01-01", "2025-01-31", "Northern", CancellationToken.None);
+
+        Assert.Equal(HaaSResultState.Unavailable, result.State);
+        Assert.Contains("timed out", result.Message!, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(result.Events);
+    }
+
+    [Fact]
     public async Task UnauthorizedCachedJwtTriggersOneFreshLoginAndRetry()
     {
         var loginCount = 0;
@@ -161,6 +173,15 @@ public sealed class HaaSClientTests
             MaxResponseBytes = 2_000_000
         });
         return new HaaSClient(http, options, gate ?? new HaaSClientGate());
+    }
+
+    private sealed class SlowTransportFailureHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(850), cancellationToken);
+            throw new HttpRequestException("Fixture transport failure.");
+        }
     }
 
     private sealed class StalledBodyHandler : HttpMessageHandler

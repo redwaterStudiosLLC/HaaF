@@ -91,7 +91,7 @@ Record the following for desktop and mobile:
 
 ## Validation completed in this development environment
 
-- `dotnet test HaaF.sln --nologo`: 26 tests passed, including isolated relational Identity/invitation tests, concurrent invitation redemption, HTTP/static-asset boundaries, stalled-body timeout, and JWT refresh regression coverage.
+- `dotnet test HaaF.sln --nologo`: 27 tests passed, including isolated relational Identity/invitation tests, concurrent invitation redemption, HTTP/static-asset boundaries, stalled-body timeout, JWT refresh, and deadline-edge retry regression coverage.
 - HaaS OpenAPI and health endpoint were reachable at the configured local URL; unauthenticated date-map access returned 401.
 - Authenticated HaaF-to-HaaS smoke test for 2026-12-01 through 2026-12-31 returned 72 Events and 57 Locations. The temporary HaaF SQL database was migrated for the test and dropped afterward.
 - Microsoft Edge headless rendered the HaaF login route. Automated HTTP smoke tests separately verify that the authenticated Earth route renders the Cesium host and the Cesium JS module is served.

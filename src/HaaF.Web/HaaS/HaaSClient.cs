@@ -210,7 +210,19 @@ public sealed class HaaSClient : IHaaSClient
                     if (!transientRetried)
                     {
                         transientRetried = true;
-                        await Task.Delay(TimeSpan.FromMilliseconds(250), requestToken);
+                        try
+                        {
+                            await Task.Delay(TimeSpan.FromMilliseconds(250), requestToken);
+                        }
+                        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                        {
+                            throw;
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            return new HaaSQueryResult([], HaaSResultState.Unavailable,
+                                "The HaaS request timed out.");
+                        }
                         continue;
                     }
                     return new HaaSQueryResult([], HaaSResultState.Unavailable,
