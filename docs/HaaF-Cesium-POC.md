@@ -54,8 +54,8 @@ The endpoint returns 401 without authentication and the login route is available
 
 - CesiumJS: pinned to `1.135.0`, loaded from an exact unpkg URL.
 - Terrain: ellipsoid terrain only; no Cesium ion terrain or world assets.
-- Imagery: OpenStreetMap tile imagery, with visible attribution.
-- Licensing: Apache-2.0 applies to CesiumJS; OSM data is ODbL and tile usage is subject to the provider usage policy. Confirm the final tile host and attribution before external deployment.
+- Imagery: Esri World Imagery global satellite tiles, with visible attribution. No terrain, 3D buildings, or ion assets are enabled.
+- Licensing: Apache-2.0 applies to CesiumJS. Esri imagery is served by ArcGIS Online; confirm the provider's current usage terms, attribution requirements, and suitability before external/public deployment.
 - No Cesium ion access token is configured.
 
 This POC is not a production license, content, or deployment approval.
