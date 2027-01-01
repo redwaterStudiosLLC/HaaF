@@ -56,6 +56,8 @@ The endpoint returns 401 without authentication and the login route is available
 - Terrain: ellipsoid terrain only; no Cesium ion terrain or world assets.
 - Imagery: Esri World Imagery global satellite tiles, with visible attribution. No terrain, 3D buildings, or ion assets are enabled.
 - Licensing: Apache-2.0 applies to CesiumJS. Esri imagery is served by ArcGIS Online; confirm the provider's current usage terms, attribution requirements, and suitability before external/public deployment.
+- Event markers use Cesium's built-in entity clustering. Clusters display distinct Event counts and separate as the camera zooms in; individual titles appear on hover, and clicking a cluster cycles through its Events, including Events at identical coordinates.
+- Selected Event markers remain highlighted until another Event is selected.
 - No Cesium ion access token is configured.
 
 This POC is not a production license, content, or deployment approval.
@@ -68,9 +70,11 @@ With an authorized HaaS service credential:
 2. Query two valid 30-day modern ranges and verify Event counts and source IDs differ where data permits.
 3. Select multiple Events and compare the detail panel to the source response.
 4. Verify Point, Polygon, MultiPoint and MultiPolygon behavior from actual GeoJSON.
-5. Verify missing and unsupported geometry are reported rather than invented.
-6. Repeat with an invalid credential and with the HaaS endpoint stopped; confirm authentication, unavailable and outage states are distinct.
-7. Check stale-request cancellation by changing the range during a slow response.
+5. At global altitude, verify gold markers cluster with distinct Event counts and have no permanent titles; zoom in to verify clusters separate and hover reveals individual titles.
+6. Select a marker and verify it stays highlighted until another Event is selected. Verify repeated clicks on a cluster cycle through its Events, including Events with identical coordinates.
+7. Verify missing and unsupported geometry are reported rather than invented.
+8. Repeat with an invalid credential and with the HaaS endpoint stopped; confirm authentication, unavailable and outage states are distinct.
+9. Check stale-request cancellation by changing the range during a slow response.
 
 Do not replace live verification with fixture tests.
 
