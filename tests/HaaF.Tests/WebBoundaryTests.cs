@@ -32,6 +32,9 @@ public sealed class WebBoundaryTests
 
         Assert.Equal(HttpStatusCode.OK, moduleResponse.StatusCode);
         Assert.Contains("createViewer", module);
+        Assert.Contains("moveEnd", module);
+        Assert.Contains("moveStart", module);
+        Assert.Contains("NotifySettledCameraAsync", module);
         Assert.Contains("Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community", module);
         Assert.DoesNotContain("Maxar", module, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("HaaS__BearerToken", module, StringComparison.OrdinalIgnoreCase);
@@ -207,6 +210,13 @@ public sealed class WebBoundaryTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("haaf-cesium", html);
+        Assert.Contains("workspace-nav", html);
+        Assert.Contains("sagas-panel", html);
+        Assert.Contains("actors-panel", html);
+        Assert.Contains("places-panel", html);
+        Assert.Contains("Search Sagas", html);
+        Assert.Contains("Search Actors", html);
+        Assert.Contains("Search Places", html);
         Assert.Contains("blazor.web.js", html);
         Assert.DoesNotContain("https://localhost:60160", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("BearerToken", html, StringComparison.OrdinalIgnoreCase);

@@ -7,6 +7,9 @@ let hoverTooltip;
 let selectedEventId;
 let clusterCycleKey;
 let clusterCycleIndex = 0;
+let cameraMoveTimeout;
+let cameraMoveHandler;
+let cameraMoveStartHandler;
 const eventMarkersById = new Map();
 const eventTeasersById = new Map();
 
@@ -81,6 +84,7 @@ export function createViewer(elementId, dotNetObject) {
     viewer.container.appendChild(hoverTooltip);
 
     initializeSelection();
+    initializeSettledCameraNotifications();
 }
 
 export function setEvents(events) {
@@ -284,6 +288,11 @@ function addUncertainty(event, location, coordinates) {
 }
 
 export function disposeViewer() {
+    clearTimeout(cameraMoveTimeout);
+    cameraMoveHandler?.destroy();
+    cameraMoveHandler = null;
+    cameraMoveStartHandler?.destroy();
+    cameraMoveStartHandler = null;
     selectionHandler?.destroy();
     selectionHandler = null;
     hoverTooltip?.remove();
@@ -299,6 +308,28 @@ export function disposeViewer() {
     selectedEventId = undefined;
     clusterCycleKey = undefined;
     dotNetRef = null;
+}
+
+function initializeSettledCameraNotifications() {
+    if (!viewer || !dotNetRef) return;
+
+    cameraMoveHandler?.destroy();
+    cameraMoveStartHandler?.destroy();
+    cameraMoveHandler = viewer.camera.moveEnd.addEventListener(() => {
+        clearTimeout(cameraMoveTimeout);
+        cameraMoveTimeout = setTimeout(async () => {
+            const cartographic = Cesium.Cartographic.fromCartesian(viewer.camera.position);
+            const context = {
+                longitude: Cesium.Math.toDegrees(cartographic.longitude),
+                latitude: Cesium.Math.toDegrees(cartographic.latitude),
+                height: viewer.camera.positionCartographic.height
+            };
+            await dotNetRef.invokeMethodAsync("NotifySettledCameraAsync", context);
+        }, 180);
+    });
+    cameraMoveStartHandler = viewer.camera.moveStart.addEventListener(() => {
+        clearTimeout(cameraMoveTimeout);
+    });
 }
 
 export function initializeSelection() {

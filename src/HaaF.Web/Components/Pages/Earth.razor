@@ -9,56 +9,87 @@
 
 <PageTitle>Earth — HaaF</PageTitle>
 
-<section class="earth-layout">
-    <header class="earth-toolbar">
-        <div>
-            <h1>Historical Earth</h1>
-            <p>Explore HaaS Events by date and geography.</p>
-        </div>
-        <form @onsubmit="RefreshAsync" @onsubmit:preventDefault>
-            <label>From <input type="date" @bind="From" required /></label>
-            <label>Through <input type="date" @bind="Through" required /></label>
-            <button type="submit">@(Busy ? "Refresh again" : "Refresh")</button>
-        </form>
-    </header>
+<div class="haaf-workspace">
+    <nav class="workspace-nav" aria-label="Primary navigation">
+        <a class="workspace-brand" href="/earth" aria-label="HaaF Earth">H</a>
+        <a class="nav-item active" href="/earth" aria-current="page"><span aria-hidden="true">◎</span><small>Earth</small></a>
+        <a class="nav-item" href="/home"><span aria-hidden="true">▤</span><small>News</small></a>
+        <a class="nav-item" href="/earth"><span aria-hidden="true">⌕</span><small>Explore</small></a>
+        <a class="nav-item" href="/earth"><span aria-hidden="true">✦</span><small>Sagas</small></a>
+        <a class="nav-item" href="/earth"><span aria-hidden="true">♙</span><small>Actors</small></a>
+        <a class="nav-item" href="/earth"><span aria-hidden="true">⌖</span><small>Places</small></a>
+    </nav>
 
-    <div class="earth-grid">
-        <div>
-            <div id="haaf-cesium" class="earth-view"></div>
-            @if (!string.IsNullOrEmpty(StateMessage))
-            {
-                <p class="earth-state">@StateMessage</p>
-            }
+    <main class="workspace-main">
+        <header class="earth-toolbar">
+            <div>
+                <h1>Historical Earth</h1>
+                <p>Explore HaaS Events by date and geography.</p>
+            </div>
+            <form @onsubmit="RefreshAsync" @onsubmit:preventDefault>
+                <label>From <input type="date" @bind="From" required /></label>
+                <label>Through <input type="date" @bind="Through" required /></label>
+                <button type="submit">Refresh</button>
+            </form>
+        </header>
+
+        <div class="earth-grid">
+            <section class="globe-region" aria-label="Historical Earth globe">
+                <div id="haaf-cesium" class="earth-view"></div>
+                @if (!string.IsNullOrEmpty(StateMessage))
+                {
+                    <p class="earth-state">@StateMessage</p>
+                }
+
+                @if (Selected is not null)
+                {
+                    <aside class="event-details-floating" aria-label="Selected Event details">
+                        <button type="button" class="detail-close" @onclick="CloseDetails" aria-label="Close Event details">×</button>
+                        <h2>@Selected.Name</h2>
+                        <p class="detail-date">@Selected.TimeText</p>
+                        @if (!string.IsNullOrWhiteSpace(Selected.Description))
+                        {
+                            <p class="detail-description">@Selected.Description</p>
+                        }
+                        <p class="detail-location">@(Selected.Locations.Count == 0 ? "No associated geometry" : $"{Selected.Locations.Count} associated location(s)")</p>
+                    </aside>
+                }
+            </section>
+
+            <aside class="discovery-column" aria-label="Discovery">
+                <section class="discovery-panel" id="sagas-panel">
+                    <header><h2>Sagas</h2><span>@SagaCountLabel</span></header>
+                    <form @onsubmit="SearchSagasAsync" @onsubmit:preventDefault>
+                        <label class="sr-only" for="saga-search">Search Sagas</label>
+                        <input id="saga-search" type="search" placeholder="Search Sagas" @bind="SagaSearch" />
+                        <button type="submit" aria-label="Search Sagas">Search</button>
+                    </form>
+                    @RenderDiscoveryState(SagaState)
+                </section>
+
+                <section class="discovery-panel" id="actors-panel">
+                    <header><h2>Actors</h2><span>@ActorCountLabel</span></header>
+                    <form @onsubmit="SearchActorsAsync" @onsubmit:preventDefault>
+                        <label class="sr-only" for="actor-search">Search Actors</label>
+                        <input id="actor-search" type="search" placeholder="Search Actors" @bind="ActorSearch" />
+                        <button type="submit" aria-label="Search Actors">Search</button>
+                    </form>
+                    @RenderDiscoveryState(ActorState)
+                </section>
+
+                <section class="discovery-panel" id="places-panel">
+                    <header><h2>Places</h2><span>@PlaceCountLabel</span></header>
+                    <form @onsubmit="SearchPlacesAsync" @onsubmit:preventDefault>
+                        <label class="sr-only" for="place-search">Search Places</label>
+                        <input id="place-search" type="search" placeholder="Search Places" @bind="PlaceSearch" />
+                        <button type="submit" aria-label="Search Places">Search</button>
+                    </form>
+                    @RenderDiscoveryState(PlaceState)
+                </section>
+            </aside>
         </div>
-        <aside class="event-details">
-            @if (Selected is null)
-            {
-                <h2>Event details</h2>
-                <p>Select a map entity to see source information.</p>
-            }
-            else
-            {
-                <h2>@Selected.Name</h2>
-                <dl>
-                    <dt>Source ID</dt><dd>@Selected.EventId</dd>
-                    <dt>Source date</dt><dd>@Selected.TimeText</dd>
-                </dl>
-                @if (!string.IsNullOrWhiteSpace(Selected.Description))
-                {
-                    <p>@Selected.Description</p>
-                }
-                @if (Selected.Locations.Count == 0)
-                {
-                    <p class="earth-state">This Event has no associated geometry.</p>
-                }
-                else
-                {
-                    <p>@Selected.Locations.Count associated location(s).</p>
-                }
-            }
-        </aside>
-    </div>
-</section>
+    </main>
+</div>
 
 @code {
     private IJSObjectReference? _module;
@@ -66,6 +97,7 @@
     private CancellationTokenSource? _refreshSource;
     private IReadOnlyList<EventDateMapRow> _events = [];
     private int _refreshId;
+    private int _discoveryGeneration;
 
     private DateTime From { get; set; } = new(2025, 1, 1);
     private DateTime Through { get; set; } = new(2025, 12, 31);
@@ -73,7 +105,21 @@
     private bool Busy { get; set; }
     private EventDateMapRow? Selected { get; set; }
 
+    private string SagaSearch { get; set; } = "";
+    private string ActorSearch { get; set; } = "";
+    private string PlaceSearch { get; set; } = "";
+    private DiscoveryPanelState SagaState { get; set; } = DiscoveryPanelState.Unavailable;
+    private DiscoveryPanelState ActorState { get; set; } = DiscoveryPanelState.Unavailable;
+    private DiscoveryPanelState PlaceState { get; set; } = DiscoveryPanelState.Unavailable;
+    private SettledCameraContext? CameraContext { get; set; }
+
+    private string SagaCountLabel => _events.Count == 0 ? "0 context" : "Unavailable";
+    private string ActorCountLabel => _events.Count == 0 ? "0 context" : "Unavailable";
+    private string PlaceCountLabel => _events.Count == 0 ? "0 context" : "Unavailable";
+
     private sealed record GeometryRenderStats(int RenderedGeometryCount, int UnsupportedGeometryCount, int NoGeometryEventCount);
+    public sealed record SettledCameraContext(double Longitude, double Latitude, double Height);
+    private enum DiscoveryPanelState { Loading, Empty, Unavailable }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -95,9 +141,10 @@
         _refreshSource = new CancellationTokenSource();
         var token = _refreshSource.Token;
         var requestId = ++_refreshId;
+        var discoveryGeneration = ++_discoveryGeneration;
 
         Busy = true;
-        Selected = null;
+        SagaState = ActorState = PlaceState = DiscoveryPanelState.Loading;
         StateMessage = "Loading HaaS Events...";
         StateHasChanged();
 
@@ -110,6 +157,11 @@
             if (requestId == _refreshId)
             {
                 _events = result.Events;
+                if (Selected is not null && !_events.Any(x => x.EventId == Selected.EventId))
+                {
+                    Selected = null;
+                }
+
                 StateMessage = result.State switch
                 {
                     HaaSResultState.Success => $"{result.Events.Count} Event(s) returned.",
@@ -121,6 +173,8 @@
                     HaaSResultState.Unavailable => result.Message ?? "The HaaS service is unavailable.",
                     _ => "The HaaS result could not be displayed."
                 };
+
+                ApplyDiscoveryState(discoveryGeneration, result.Events.Count == 0 ? DiscoveryPanelState.Empty : DiscoveryPanelState.Unavailable);
 
                 if (_module is not null)
                 {
@@ -148,6 +202,33 @@
         }
     }
 
+    private void ApplyDiscoveryState(int generation, DiscoveryPanelState state)
+    {
+        if (generation != _discoveryGeneration)
+        {
+            return;
+        }
+        SagaState = ActorState = PlaceState = state;
+    }
+
+    [JSInvokable]
+    public async Task NotifySettledCameraAsync(SettledCameraContext context)
+    {
+        CameraContext = context;
+        var generation = ++_discoveryGeneration;
+        SagaState = ActorState = PlaceState = DiscoveryPanelState.Loading;
+        StateHasChanged();
+
+        await Task.Delay(250);
+        if (generation == _discoveryGeneration)
+        {
+            ApplyDiscoveryState(generation, _events.Count == 0
+                ? DiscoveryPanelState.Empty
+                : DiscoveryPanelState.Unavailable);
+            StateHasChanged();
+        }
+    }
+
     [JSInvokable]
     public Task SelectEventAsync(string eventId)
     {
@@ -158,6 +239,50 @@
         StateHasChanged();
         return Task.CompletedTask;
     }
+
+    private void CloseDetails()
+    {
+        Selected = null;
+    }
+
+    private Task SearchSagasAsync() => SearchDiscoveryAsync(DiscoveryKind.Sagas);
+    private Task SearchActorsAsync() => SearchDiscoveryAsync(DiscoveryKind.Actors);
+    private Task SearchPlacesAsync() => SearchDiscoveryAsync(DiscoveryKind.Places);
+
+    private enum DiscoveryKind { Sagas, Actors, Places }
+
+    private async Task SearchDiscoveryAsync(DiscoveryKind kind)
+    {
+        var generation = ++_discoveryGeneration;
+        if (kind == DiscoveryKind.Sagas) SagaState = DiscoveryPanelState.Loading;
+        if (kind == DiscoveryKind.Actors) ActorState = DiscoveryPanelState.Loading;
+        if (kind == DiscoveryKind.Places) PlaceState = DiscoveryPanelState.Loading;
+        StateHasChanged();
+
+        await Task.Delay(250);
+        if (generation == _discoveryGeneration)
+        {
+            if (kind == DiscoveryKind.Sagas) SagaState = DiscoveryPanelState.Unavailable;
+            if (kind == DiscoveryKind.Actors) ActorState = DiscoveryPanelState.Unavailable;
+            if (kind == DiscoveryKind.Places) PlaceState = DiscoveryPanelState.Unavailable;
+            StateHasChanged();
+        }
+    }
+
+    private RenderFragment RenderDiscoveryState(DiscoveryPanelState state) => builder =>
+    {
+        var css = state == DiscoveryPanelState.Loading ? "loading" : state == DiscoveryPanelState.Empty ? "empty" : "unavailable";
+        var text = state == DiscoveryPanelState.Loading
+            ? "Loading discovery context…"
+            : state == DiscoveryPanelState.Empty
+                ? "No displayed Events provide discovery context."
+                : "Discovery unavailable — HaaS contract not implemented.";
+        builder.OpenElement(0, "p");
+        builder.AddAttribute(1, "class", $"discovery-state {css}");
+        builder.AddAttribute(2, "role", "status");
+        builder.AddContent(3, text);
+        builder.CloseElement();
+    };
 
     public async ValueTask DisposeAsync()
     {
