@@ -2,12 +2,13 @@ let viewer;
 let dotNetRef;
 let selectionHandler;
 let eventDataSource;
+let selectedEventDataSource;
 let hoverTooltip;
 let selectedEventId;
 let clusterCycleKey;
 let clusterCycleIndex = 0;
 const eventMarkersById = new Map();
-const eventNamesById = new Map();
+const eventTeasersById = new Map();
 
 export function createViewer(elementId, dotNetObject) {
     dotNetRef = dotNetObject;
@@ -40,6 +41,8 @@ export function createViewer(elementId, dotNetObject) {
     eventDataSource.clustering.enabled = true;
     eventDataSource.clustering.pixelRange = 48;
     eventDataSource.clustering.minimumClusterSize = 2;
+    eventDataSource.clustering.clusterLabels = true;
+    eventDataSource.clustering.clusterPoints = false;
     eventDataSource.clustering.clusterEvent.addEventListener((entities, cluster) => {
         const eventIds = getUniqueEventIds(entities);
         cluster.billboard.show = false;
@@ -53,8 +56,13 @@ export function createViewer(elementId, dotNetObject) {
         cluster.label.showBackground = true;
         cluster.label.backgroundColor = Cesium.Color.fromCssColorString("#242424").withAlpha(0.9);
         cluster.label.backgroundPadding = new Cesium.Cartesian2(8, 5);
+        cluster.label.pixelOffset = new Cesium.Cartesian2(0, 20);
     });
     viewer.dataSources.add(eventDataSource);
+
+    selectedEventDataSource = new Cesium.CustomDataSource("Selected HaaF Event");
+    selectedEventDataSource.clustering.enabled = false;
+    viewer.dataSources.add(selectedEventDataSource);
 
     hoverTooltip = document.createElement("div");
     Object.assign(hoverTooltip.style, {
@@ -79,8 +87,9 @@ export function setEvents(events) {
     if (!viewer || !eventDataSource) return { renderedGeometryCount: 0, unsupportedGeometryCount: 0, noGeometryEventCount: 0 };
 
     eventDataSource.entities.removeAll();
+    selectedEventDataSource.entities.removeAll();
     eventMarkersById.clear();
-    eventNamesById.clear();
+    eventTeasersById.clear();
     selectedEventId = undefined;
     clusterCycleKey = undefined;
     hoverTooltip.style.display = "none";
@@ -94,7 +103,7 @@ export function setEvents(events) {
             continue;
         }
 
-        eventNamesById.set(String(event.eventId), event.name ?? "Untitled Event");
+        eventTeasersById.set(String(event.eventId), createEventTeaser(event.name, event.description));
         for (const location of event.locations) {
             if (!location.geoJson) {
                 unsupportedGeometryCount++;
@@ -176,11 +185,33 @@ function addEventMarker(event, location, coordinates, pixelSize = 9) {
     const marker = eventDataSource.entities.add({
         position: Cesium.Cartesian3.fromDegrees(coordinates[0], coordinates[1]),
         point: { pixelSize, color: Cesium.Color.GOLD, outlineColor: Cesium.Color.WHITE, outlineWidth: 1 },
+        label: {
+            text: eventTeasersById.get(eventId),
+            font: "12px sans-serif",
+            fillColor: Cesium.Color.WHITE,
+            outlineColor: Cesium.Color.BLACK,
+            outlineWidth: 2,
+            showBackground: true,
+            backgroundColor: Cesium.Color.fromCssColorString("#161b22").withAlpha(0.88),
+            backgroundPadding: new Cesium.Cartesian2(5, 3),
+            pixelOffset: new Cesium.Cartesian2(12, -12)
+        },
         properties: { eventId: event.eventId, locationId: location.locationId ?? null }
     });
     const markers = eventMarkersById.get(eventId) ?? [];
     markers.push({ entity: marker, pixelSize });
     eventMarkersById.set(eventId, markers);
+}
+
+function createEventTeaser(name, description) {
+    const titleWords = (name ?? "").trim().split(/\s+/).filter(Boolean);
+    const descriptionWords = (description ?? "").trim().split(/\s+/).filter(Boolean);
+    if (titleWords.length === 0) titleWords.push("Untitled");
+    const allWords = [...titleWords, ...descriptionWords];
+    const words = allWords.slice(0, 5);
+    if (words.length < 3) words.push(...["Historical", "Event"].slice(0, 3 - words.length));
+    if (allWords.length > 5) words.push("…");
+    return words.join(" ");
 }
 
 function polygonAnchor(ring) {
@@ -262,8 +293,9 @@ export function disposeViewer() {
         viewer = null;
     }
     eventDataSource = null;
+    selectedEventDataSource = null;
     eventMarkersById.clear();
-    eventNamesById.clear();
+    eventTeasersById.clear();
     selectedEventId = undefined;
     clusterCycleKey = undefined;
     dotNetRef = null;
@@ -292,12 +324,42 @@ export function initializeSelection() {
             for (const marker of eventMarkersById.get(selectedEventId) ?? []) {
                 marker.entity.point.color = Cesium.Color.GOLD;
                 marker.entity.point.pixelSize = marker.pixelSize;
+                marker.entity.label.fillColor = Cesium.Color.WHITE;
+                marker.entity.label.outlineColor = Cesium.Color.BLACK;
+                marker.entity.label.backgroundColor = Cesium.Color.fromCssColorString("#161b22").withAlpha(0.88);
             }
         }
         selectedEventId = eventId;
         for (const marker of eventMarkersById.get(eventId) ?? []) {
             marker.entity.point.color = Cesium.Color.CYAN;
             marker.entity.point.pixelSize = 13;
+            marker.entity.label.fillColor = Cesium.Color.TRANSPARENT;
+            marker.entity.label.outlineColor = Cesium.Color.TRANSPARENT;
+            marker.entity.label.backgroundColor = Cesium.Color.TRANSPARENT;
+        }
+
+        selectedEventDataSource.entities.removeAll();
+        const selectedMarker = Array.isArray(pickedId)
+            ? pickedId.find(entity => getEventId(entity) === eventId)
+            : pickedId;
+        const markerEntity = selectedMarker ?? eventMarkersById.get(eventId)?.[0]?.entity;
+        const selectedPosition = markerEntity?.position?.getValue(Cesium.JulianDate.now());
+        if (selectedPosition) {
+            selectedEventDataSource.entities.add({
+                position: selectedPosition,
+                label: {
+                    text: eventTeasersById.get(eventId) ?? "Untitled Historical Event",
+                    font: "bold 13px sans-serif",
+                    fillColor: Cesium.Color.fromCssColorString("#d8b56d"),
+                    outlineColor: Cesium.Color.BLACK,
+                    outlineWidth: 2,
+                    showBackground: true,
+                    backgroundColor: Cesium.Color.fromCssColorString("#151f27").withAlpha(0.96),
+                    backgroundPadding: new Cesium.Cartesian2(7, 4),
+                    pixelOffset: new Cesium.Cartesian2(14, -16)
+                },
+                properties: { eventId }
+            });
         }
         await dotNetRef.invokeMethodAsync("SelectEventAsync", eventId);
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
@@ -316,7 +378,7 @@ export function initializeSelection() {
 
         hoverTooltip.textContent = isCluster && eventIds.length > 1
             ? `${eventIds.length} Events — click to inspect each`
-            : eventNamesById.get(eventIds[0]) ?? "Event";
+            : eventTeasersById.get(eventIds[0]) ?? "Untitled Historical Event";
         hoverTooltip.style.left = `${canvasRect.left - containerRect.left + movement.endPosition.x + 12}px`;
         hoverTooltip.style.top = `${canvasRect.top - containerRect.top + movement.endPosition.y + 12}px`;
         hoverTooltip.style.display = "block";

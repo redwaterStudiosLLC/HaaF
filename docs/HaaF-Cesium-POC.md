@@ -56,8 +56,8 @@ The endpoint returns 401 without authentication and the login route is available
 - Terrain: ellipsoid terrain only; no Cesium ion terrain or world assets.
 - Imagery: Esri World Imagery global satellite tiles, with visible attribution. No terrain, 3D buildings, or ion assets are enabled.
 - Licensing: Apache-2.0 applies to CesiumJS. Esri imagery is served by ArcGIS Online; confirm the provider's current usage terms, attribution requirements, and suitability before external/public deployment.
-- Event markers use Cesium's built-in entity clustering. Clusters display distinct Event counts and separate as the camera zooms in; individual titles appear on hover, and clicking a cluster cycles through its Events, including Events at identical coordinates.
-- Selected Event markers remain highlighted until another Event is selected.
+- Individual Event markers display a short 3–7-word teaser anchored to the marker. Cesium's built-in label clustering replaces overlapping teasers with distinct Event counts until zoom separates them; marker points remain visible.
+- Clicking a cluster cycles through its Events, including Events at identical coordinates. The selected Event's highlighted marker and teaser remain visible until another Event is selected; full title and description remain in the details panel.
 - No Cesium ion access token is configured.
 
 This POC is not a production license, content, or deployment approval.
@@ -70,8 +70,8 @@ With an authorized HaaS service credential:
 2. Query two valid 30-day modern ranges and verify Event counts and source IDs differ where data permits.
 3. Select multiple Events and compare the detail panel to the source response.
 4. Verify Point, Polygon, MultiPoint and MultiPolygon behavior from actual GeoJSON.
-5. At global altitude, verify gold markers cluster with distinct Event counts and have no permanent titles; zoom in to verify clusters separate and hover reveals individual titles.
-6. Select a marker and verify it stays highlighted until another Event is selected. Verify repeated clicks on a cluster cycle through its Events, including Events with identical coordinates.
+5. Verify individual markers show short 3–7-word teasers, overlapping teasers are replaced by distinct Event counts, and counts separate as the camera zooms in while marker points remain visible.
+6. Select a marker and verify its highlighted marker and teaser remain visible until another Event is selected; verify the details panel retains the full title and description. Repeatedly click a cluster to reach every Event, including Events with identical coordinates.
 7. Verify missing and unsupported geometry are reported rather than invented.
 8. Repeat with an invalid credential and with the HaaS endpoint stopped; confirm authentication, unavailable and outage states are distinct.
 9. Check stale-request cancellation by changing the range during a slow response.
